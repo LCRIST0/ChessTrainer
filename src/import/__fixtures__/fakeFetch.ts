@@ -49,3 +49,38 @@ export function jsonResponse(body: unknown): Response {
     headers: { 'Content-Type': 'application/json' },
   });
 }
+
+/** One scripted fetch outcome: a response, or an error to reject with. */
+export type FetchStep = Response | Error | DOMException | (() => Response | Error | DOMException);
+
+/**
+ * Serves the given outcomes in order, one per call, whatever the URL; the last
+ * one repeats. For retry tests.
+ */
+export function scriptedFetch(steps: FetchStep[]): { fetch: FetchFn; calls: FakeCall[] } {
+  const calls: FakeCall[] = [];
+  const fetchFn: FetchFn = async (input, init) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    calls.push({ url, init });
+    if (init?.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    const step = steps[Math.min(calls.length - 1, steps.length - 1)];
+    const out = typeof step === 'function' ? step() : step;
+    if (out === undefined) throw new Error('scriptedFetch: no steps');
+    // DOMException is not an Error subclass in jsdom, so test for Response instead.
+    if (out instanceof Response) return out;
+    throw out;
+  };
+  return { fetch: fetchFn, calls };
+}
+
+/** Sleep stand-in: records waits and resolves at once. */
+export function instantSleep(): { sleep: (ms: number, signal?: AbortSignal) => Promise<void>; waits: number[] } {
+  const waits: number[] = [];
+  return {
+    waits,
+    sleep: async (ms, signal) => {
+      waits.push(ms);
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    },
+  };
+}

@@ -1,5 +1,8 @@
 import { Chess } from 'chess.js';
 import type { OpeningLookup, OpeningMatch } from '@/core/contracts';
+import { getLogger } from '@/log';
+
+const log = getLogger('openings');
 
 /** EPD -> [eco, name, plyCount of the reference line]. */
 export type OpeningData = Record<string, readonly [string, string, number]>;
@@ -65,10 +68,18 @@ let defaultLookup: Promise<OpeningLookup> | undefined;
 
 /** Lazily loads the bundled dataset (~470 KB) as a separate chunk. */
 export function loadDefaultOpeningLookup(): Promise<OpeningLookup> {
-  defaultLookup ??= import('./data/openings.json')
-    .then((mod) => createOpeningLookup(mod.default as unknown as OpeningData))
+  if (defaultLookup) return defaultLookup;
+  const done = log.time('openings.loaded', 'Opening names loaded.');
+  defaultLookup = import('./data/openings.json')
+    .then((mod) => {
+      const data = mod.default as unknown as OpeningData;
+      const lookup = createOpeningLookup(data);
+      done({ positions: Object.keys(data).length });
+      return lookup;
+    })
     .catch((err: unknown) => {
       defaultLookup = undefined; // allow a retry after a failed chunk load
+      log.error('openings.load_failed', 'Opening names could not be loaded.', undefined, err);
       throw err;
     });
   return defaultLookup;

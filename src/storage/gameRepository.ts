@@ -3,19 +3,24 @@ import { DAY_MS, WINDOW_CAP, WINDOW_DAYS } from '@/core/constants';
 import type { GameFilter, GameRepository } from '@/core/contracts';
 import type { Game, GameAnalysis, GameSummary, Site, SyncState } from '@/core/types';
 import type { ChessTrainerDB } from './db';
+import { guarded, log } from './logging';
 
 export class DexieGameRepository implements GameRepository {
   constructor(private readonly db: ChessTrainerDB) {}
 
   async upsertGames(games: Game[]): Promise<number> {
     if (games.length === 0) return 0;
-    return this.db.transaction('rw', this.db.games, async () => {
-      const existing = await this.db.games.bulkGet(games.map((g) => g.id));
-      // Count distinct new ids so a batch with duplicates is not over-counted.
-      const fresh = new Set(games.filter((_, i) => existing[i] === undefined).map((g) => g.id));
-      await this.db.games.bulkPut(games);
-      return fresh.size;
-    });
+    const fresh = await guarded('storage.upsert_failed', 'Could not save games.', { count: games.length }, () =>
+      this.db.transaction('rw', this.db.games, async () => {
+        const existing = await this.db.games.bulkGet(games.map((g) => g.id));
+        // Count distinct new ids so a batch with duplicates is not over-counted.
+        const ids = new Set(games.filter((_, i) => existing[i] === undefined).map((g) => g.id));
+        await this.db.games.bulkPut(games);
+        return ids.size;
+      }),
+    );
+    log.debug('storage.upsert', `Saved ${games.length} games (${fresh} new).`, { count: games.length, new: fresh });
+    return fresh;
   }
 
   getGame(id: string): Promise<Game | undefined> {
@@ -40,7 +45,9 @@ export class DexieGameRepository implements GameRepository {
   }
 
   async saveAnalysis(analysis: GameAnalysis): Promise<void> {
-    await this.db.analyses.put(analysis);
+    await guarded('storage.save_analysis_failed', 'Could not save a game analysis.', { gameId: analysis.gameId }, () =>
+      this.db.analyses.put(analysis),
+    );
   }
 
   getAnalysis(gameId: string): Promise<GameAnalysis | undefined> {
@@ -55,6 +62,12 @@ export class DexieGameRepository implements GameRepository {
   }
 
   async pruneOutsideWindow(now: number = Date.now()): Promise<number> {
+    const count = await guarded('storage.prune_failed', 'Could not trim old analyses.', {}, () => this.prune(now));
+    if (count > 0) log.info('storage.pruned', `Dropped move details of ${count} old analyses.`, { count });
+    return count;
+  }
+
+  private prune(now: number): Promise<number> {
     return this.db.transaction('rw', this.db.games, this.db.analyses, async () => {
       const inWindow = new Set(
         await this.db.games
@@ -78,7 +91,9 @@ export class DexieGameRepository implements GameRepository {
   }
 
   async setSyncState(state: SyncState): Promise<void> {
-    await this.db.sync.put(state);
+    await guarded('storage.sync_state_failed', 'Could not save sync progress.', { site: state.site }, () =>
+      this.db.sync.put(state),
+    );
   }
 
   /** Newest first; picks the narrowest index for the filter. */

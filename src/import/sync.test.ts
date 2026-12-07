@@ -3,6 +3,15 @@ import type { Game } from '@/core/types';
 import { createDatabase, type ChessTrainerDB } from '@/storage/db';
 import { DexieGameRepository } from '@/storage/gameRepository';
 import { makeGame } from '@/storage/__fixtures__/games';
+import { MemorySink, configureLogging, resetLogging } from '@/log';
+import archives from './__fixtures__/chesscom-archives.json';
+import oct from './__fixtures__/chesscom-2025-10.json';
+import nov from './__fixtures__/chesscom-2025-11.json';
+import dec from './__fixtures__/chesscom-2025-12.json';
+import ndjson from './__fixtures__/lichess-games.ndjson?raw';
+import { fakeFetch, instantSleep, jsonResponse } from './__fixtures__/fakeFetch';
+import { ChessComSource } from './chesscom';
+import { LichessSource } from './lichess';
 import { buildOpeningData, createOpeningLookup } from './openings';
 import { syncSite } from './sync';
 
@@ -113,5 +122,94 @@ describe('syncSite', () => {
   it('rejects an empty username', async () => {
     await expect(syncSite({ source, repo, username: '  ' })).rejects.toThrow('Lichess: username is empty.');
     expect(source.calls).toHaveLength(0);
+  });
+});
+
+describe('syncSite logging', () => {
+  let sink: MemorySink;
+  beforeEach(() => {
+    resetLogging(); // drop entries buffered by earlier tests
+    sink = new MemorySink();
+    configureLogging({ sinks: [sink] });
+  });
+  afterEach(() => resetLogging());
+
+  const byEvent = (event: string) => sink.snapshot().filter((e) => e.event === event);
+  const infoEvents = () =>
+    sink
+      .snapshot()
+      .filter((e) => e.level === 'info')
+      .map((e) => e.event);
+
+  it('logs the key steps of a Lichess fixture sync', async () => {
+    const fake = fakeFetch({ 'https://lichess.org/api/games/user/testuser': () => new Response(ndjson) });
+    const result = await syncSite({ source: new LichessSource(fake.fetch), repo, openings, username: 'TestUser' });
+
+    expect(infoEvents()).toEqual(['sync.site_started', 'lichess.fetch_started', 'lichess.fetch_done', 'sync.site_done']);
+    expect(byEvent('sync.site_started')[0]?.data).toEqual({ site: 'lichess', username: 'testuser', since: null });
+    expect(byEvent('sync.site_done')[0]?.data).toEqual({
+      site: 'lichess',
+      newGames: result.newGames,
+      lastGameAt: expect.any(Number),
+      ms: expect.any(Number),
+    });
+    expect(byEvent('storage.upsert')[0]).toMatchObject({
+      level: 'debug',
+      scope: 'storage',
+      data: { count: result.newGames, new: result.newGames },
+    });
+    expect(byEvent('http.response')[0]?.data).toMatchObject({ site: 'lichess', status: 200, attempt: 1 });
+  });
+
+  it('logs the key steps of a Chess.com fixture sync', async () => {
+    const base = 'https://api.chess.com/pub/player/testuser/games';
+    const fake = fakeFetch({
+      [`${base}/archives`]: () => jsonResponse(archives),
+      [`${base}/2025/10`]: () => jsonResponse(oct),
+      [`${base}/2025/11`]: () => jsonResponse(nov),
+      [`${base}/2025/12`]: () => jsonResponse(dec),
+    });
+    await syncSite({ source: new ChessComSource(fake.fetch), repo, openings, username: 'TestUser' });
+
+    expect(infoEvents()).toEqual([
+      'sync.site_started',
+      'chesscom.archives_loaded',
+      'chesscom.month_done',
+      'chesscom.month_done',
+      'chesscom.month_done',
+      'chesscom.fetch_done',
+      'sync.site_done',
+    ]);
+    expect(byEvent('sync.site_done')[0]?.data).toMatchObject({ site: 'chesscom', newGames: 5 });
+    expect(byEvent('http.request')).toHaveLength(4);
+  });
+
+  it('logs sync.site_failed with the step-named error when Chess.com stays unreachable', async () => {
+    const src = new ChessComSource(
+      async () => {
+        throw new TypeError('Failed to fetch');
+      },
+      { sleep: instantSleep().sleep, isOnline: () => true },
+    );
+    await expect(syncSite({ source: src, repo, username: 'lcrist0' })).rejects.toThrow(
+      'Chess.com: could not load the archive list for lcrist0 (blocked by the browser or offline) after 3 attempts.',
+    );
+    expect(byEvent('http.retry')).toHaveLength(2);
+    expect(byEvent('http.failed')[0]?.data).toMatchObject({ hint: 'cors_or_network', attempts: 3 });
+    const [failed] = byEvent('sync.site_failed');
+    expect(failed).toMatchObject({
+      level: 'error',
+      scope: 'sync',
+      message: 'Chess.com: could not load the archive list for lcrist0 (blocked by the browser or offline) after 3 attempts.',
+      data: { site: 'chesscom', imported: 0 },
+      error: { name: 'ImportError', cause: { name: 'TypeError', message: 'Failed to fetch' } },
+    });
+  });
+
+  it('logs a cancelled sync as info, not as a failure', async () => {
+    source.failWith = new DOMException('Aborted', 'AbortError');
+    await expect(syncSite({ source, repo, username: 'u' })).rejects.toMatchObject({ name: 'AbortError' });
+    expect(byEvent('sync.site_cancelled')).toHaveLength(1);
+    expect(byEvent('sync.site_failed')).toHaveLength(0);
   });
 });
