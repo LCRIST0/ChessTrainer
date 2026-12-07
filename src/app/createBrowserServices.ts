@@ -10,7 +10,7 @@ import { createDatabase } from '@/storage/db';
 import { DexieGameRepository } from '@/storage/gameRepository';
 import { DexieQueueStore } from '@/storage/queueStore';
 import { GameAnalyzer, PersistentAnalysisQueue, classifyPhase, createBrowserEngine } from '@/engine';
-import { getLogger, startLogging } from '@/log';
+import { startLogging } from '@/log';
 import { createAppServices } from './appServices';
 
 export function createBrowserServices(): AppServices {
@@ -31,8 +31,8 @@ export function createBrowserServices(): AppServices {
   // The opening table (~470 KB) loads on the first sync, not at startup.
   let openings: Promise<OpeningLookup | undefined> | undefined;
   const getOpenings = () => {
-    openings ??= loadDefaultOpeningLookup().catch((err: unknown) => {
-      getLogger('openings').error('openings.load_failed', 'Opening names unavailable', undefined, err);
+    // The openings module logs load failures itself.
+    openings ??= loadDefaultOpeningLookup().catch(() => {
       openings = undefined; // retry on the next sync
       return undefined;
     });

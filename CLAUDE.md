@@ -40,8 +40,9 @@ the UI included). Never call `console.*` directly. Scopes: see `LogScope` in
   - `error`: a failure the user sees or a lost result. Pass the caught error as the
     4th argument so name, message, stack, status and cause are kept.
 - Use `log.time(event, message, data)` for anything with a duration.
-- In tests, attach a `MemorySink` with `configureLogging` and call `resetLogging()`
-  in `afterEach` to assert on important log events.
+- In tests: call `resetLogging()` BEFORE `configureLogging({ sinks: [memory] })`
+  (entries logged before configuration are buffered and would leak into your sink),
+  and again in `afterEach`. Assert on important log events.
 
 ## Style
 - Named exports, no default exports (except where a library requires one).
