@@ -1,9 +1,42 @@
-// Placeholder. Agent C replaces this with the app shell.
-export function App() {
+import { BrowserRouter, Link, Route, Routes } from 'react-router-dom';
+import type { AppServices } from '@/core/contracts';
+import { ServicesProvider } from './services';
+import { Layout } from './Layout';
+import { ConnectScreen } from './screens/ConnectScreen';
+import { GamesScreen } from './screens/GamesScreen';
+import { ReviewScreen } from './screens/ReviewScreen';
+import './styles.css';
+
+/** Route table without a router, so tests can wrap it in a MemoryRouter. */
+export function AppRoutes() {
   return (
-    <main style={{ fontFamily: 'system-ui, sans-serif', padding: 24 }}>
-      <h1>ChessTrainer</h1>
-      <p>Sprint 1 in progress.</p>
-    </main>
+    <Routes>
+      <Route element={<Layout />}>
+        <Route index element={<ConnectScreen />} />
+        <Route path="games" element={<GamesScreen />} />
+        <Route path="games/:id" element={<ReviewScreen />} />
+        <Route
+          path="*"
+          element={
+            <section className="panel empty">
+              <h1>Page not found</h1>
+              <p>
+                <Link to="/">Go to Connect</Link>
+              </p>
+            </section>
+          }
+        />
+      </Route>
+    </Routes>
+  );
+}
+
+export function App({ services }: { services: AppServices }) {
+  return (
+    <ServicesProvider services={services}>
+      <BrowserRouter>
+        <AppRoutes />
+      </BrowserRouter>
+    </ServicesProvider>
   );
 }
