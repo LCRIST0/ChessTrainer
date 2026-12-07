@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import type { Game, GameSummary, Result, Site, TimeClass } from '@/core/types';
+import { WINDOW_CAP } from '@/core/constants';
+import { EXCLUSION_TEXT, exclusionReason } from '@/core/rules';
 import { useServices } from '../services';
 import { useQueueProgress } from '../hooks/useQueueProgress';
 import { COLOR_NAMES, RESULT_NAMES, SITE_NAMES, TIME_CLASS_NAMES, formatDate } from '../lib/format';
@@ -35,6 +37,12 @@ export function analysisStatus(
   if (currentGameId === gameId) return 'analyzing';
   if (data.failures?.has(gameId)) return 'failed';
   return data.windowIds.has(gameId) ? 'queued' : 'outside';
+}
+
+/** Why a game is not in the analyzed window, in words. */
+export function outsideReason(game: Game, now: number): string {
+  const reason = exclusionReason(game, now);
+  return reason ? EXCLUSION_TEXT[reason] : `Beyond the ${WINDOW_CAP} most recent games`;
 }
 
 function useGamesData(): GamesData | undefined {
@@ -209,7 +217,7 @@ export function GamesScreen() {
                         className={`status status-${status}`}
                         title={status === 'failed' ? data.failures.get(g.id) : undefined}
                       >
-                        {STATUS_TEXT[status]}
+                        {status === 'outside' ? `Skipped: ${outsideReason(g, Date.now()).toLowerCase()}` : STATUS_TEXT[status]}
                       </span>
                     </span></td>
                   </tr>

@@ -41,12 +41,14 @@ function usernameFor(usernames: Usernames, site: Site): string | undefined {
   return trimmed ? trimmed : undefined;
 }
 
-export function createAppServices(deps: AppDeps): AppServices {
+export function createAppServices(deps: AppDeps): { services: AppServices; resumeQueue: () => Promise<void> } {
   const now = deps.now ?? Date.now;
 
   // Games that need (re)analysis: in the window and without per-move evals.
+  // Also drops queued games that are no longer in the window.
   async function idsNeedingAnalysis(): Promise<string[]> {
     const window = await deps.repo.getAnalyzedWindow(now());
+    await deps.queue.retainOnly(window.map((g) => g.id));
     const ids: string[] = [];
     for (const game of window) {
       const analysis = await deps.repo.getAnalysis(game.id);
@@ -99,5 +101,12 @@ export function createAppServices(deps: AppDeps): AppServices {
     return { newGames, errors };
   }
 
-  return { repo: deps.repo, queue: deps.queue, logs: deps.logs, sync };
+  /** Startup: forget queued games outside the current window, then resume. */
+  async function resumeQueue(): Promise<void> {
+    const window = await deps.repo.getAnalyzedWindow(now());
+    await deps.queue.retainOnly(window.map((g) => g.id));
+    deps.queue.start();
+  }
+
+  return { services: { repo: deps.repo, queue: deps.queue, logs: deps.logs, sync }, resumeQueue };
 }

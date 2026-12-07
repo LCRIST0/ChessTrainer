@@ -1,6 +1,7 @@
 import Dexie, { type Collection } from 'dexie';
 import { DAY_MS, WINDOW_CAP, WINDOW_DAYS } from '@/core/constants';
 import type { GameFilter, GameRepository } from '@/core/contracts';
+import { isEligible } from '@/core/rules';
 import type { Game, GameAnalysis, GameSummary, Site, SyncState } from '@/core/types';
 import type { ChessTrainerDB } from './db';
 import { guarded, log } from './logging';
@@ -36,12 +37,17 @@ export class DexieGameRepository implements GameRepository {
   }
 
   getAnalyzedWindow(now: number = Date.now()): Promise<Game[]> {
+    return this.windowCollection(now).toArray();
+  }
+
+  /** Eligible games (see core/rules) from the last WINDOW_DAYS, newest first, at most WINDOW_CAP. */
+  private windowCollection(now: number) {
     return this.db.games
       .where('playedAt')
       .aboveOrEqual(windowStart(now))
       .reverse()
-      .limit(WINDOW_CAP)
-      .toArray();
+      .filter((g) => isEligible(g, now))
+      .limit(WINDOW_CAP);
   }
 
   async saveAnalysis(analysis: GameAnalysis): Promise<void> {
@@ -69,14 +75,7 @@ export class DexieGameRepository implements GameRepository {
 
   private prune(now: number): Promise<number> {
     return this.db.transaction('rw', this.db.games, this.db.analyses, async () => {
-      const inWindow = new Set(
-        await this.db.games
-          .where('playedAt')
-          .aboveOrEqual(windowStart(now))
-          .reverse()
-          .limit(WINDOW_CAP)
-          .primaryKeys(),
-      );
+      const inWindow = new Set(await this.windowCollection(now).primaryKeys());
       const stale = await this.db.analyses
         .filter((a) => a.moves !== undefined && !inWindow.has(a.gameId))
         .toArray();

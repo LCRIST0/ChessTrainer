@@ -130,6 +130,12 @@ export interface AnalysisQueue {
   onGameAnalyzed(listener: (analysis: GameAnalysis) => void): () => void;
   /** Entries whose analysis failed, with the error message. */
   failures(): Promise<QueueEntry[]>;
+  /**
+   * Removes pending entries whose game is not in `gameIds` (games that left the
+   * analyzed window). The game being analyzed right now is left alone.
+   * Returns how many entries were removed.
+   */
+  retainOnly(gameIds: string[]): Promise<number>;
 }
 
 // ---------- App wiring (lead integrates; Agent C consumes) ----------

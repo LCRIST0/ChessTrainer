@@ -185,6 +185,22 @@ export class PersistentAnalysisQueue implements AnalysisQueue {
     return (await this.nextPending().catch(() => undefined)) !== undefined;
   }
 
+  async retainOnly(gameIds: string[]): Promise<number> {
+    const { store } = this.deps;
+    const keep = new Set(gameIds);
+    const waiting = [...(await store.listByStatus('pending')), ...(await store.listByStatus('shallow-done'))];
+    const drop = waiting.filter((e) => !keep.has(e.gameId) && e.gameId !== this.state.currentGameId);
+    for (const entry of drop) await store.remove(entry.gameId);
+    if (drop.length > 0) {
+      await this.refreshCounts();
+      log.info('queue.pruned', `Removed ${drop.length} queued game(s) that left the analyzed window`, {
+        removed: drop.length,
+        pending: this.state.pending,
+      });
+    }
+    return drop.length;
+  }
+
   private async refreshCounts(): Promise<void> {
     const { store } = this.deps;
     const [pending, shallow, done, errors] = await Promise.all([

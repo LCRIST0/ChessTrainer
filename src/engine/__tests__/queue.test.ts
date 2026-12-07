@@ -135,6 +135,16 @@ describe('PersistentAnalysisQueue', () => {
     expect(failures.map((e) => e.gameId).sort()).toEqual(['bad', 'missing-1']);
   });
 
+  it('retainOnly removes pending games outside the window and keeps the rest', async () => {
+    const { queue, store } = setup();
+    await queue.enqueue(['a', 'b', 'c']);
+    const removed = await queue.retainOnly(['b']);
+    expect(removed).toBe(2);
+    expect((await store.listByStatus('pending')).map((e) => e.gameId)).toEqual(['b']);
+    expect(queue.progress().pending).toBe(1);
+    expect(await queue.retainOnly(['b'])).toBe(0);
+  });
+
   it('re-enqueueing an errored game retries it', async () => {
     const { queue, analyzer, store } = setup();
     analyzer.failFor.add('flaky');

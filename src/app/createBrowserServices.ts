@@ -10,7 +10,7 @@ import { createDatabase } from '@/storage/db';
 import { DexieGameRepository } from '@/storage/gameRepository';
 import { DexieQueueStore } from '@/storage/queueStore';
 import { GameAnalyzer, PersistentAnalysisQueue, classifyPhase, createBrowserEngine } from '@/engine';
-import { startLogging } from '@/log';
+import { getLogger, startLogging } from '@/log';
 import { createAppServices } from './appServices';
 
 export function createBrowserServices(): AppServices {
@@ -39,7 +39,7 @@ export function createBrowserServices(): AppServices {
     return openings;
   };
 
-  const services = createAppServices({
+  const { services, resumeQueue } = createAppServices({
     repo,
     queue,
     logs: logging.reader,
@@ -47,7 +47,10 @@ export function createBrowserServices(): AppServices {
     syncSite: async (args) => syncSite({ ...args, openings: await getOpenings() }),
   });
 
-  // Resume games left in the queue by a previous visit.
-  queue.start();
+  // Resume games left in the queue by a previous visit, minus any that left the window
+  // (for example after the window rules changed).
+  void resumeQueue().catch((err: unknown) => {
+    getLogger('queue').error('queue.resume_failed', 'Could not resume the analysis queue', undefined, err);
+  });
   return services;
 }

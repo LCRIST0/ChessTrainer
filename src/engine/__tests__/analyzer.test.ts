@@ -135,34 +135,30 @@ describe('replayGame', () => {
 });
 
 describe('GameAnalyzer', () => {
-  it('evaluates every position shallow, then re-checks swings deep', async () => {
+  it('evaluates every position shallow, then re-checks only the player’s swings deep', async () => {
     const engine = new ScriptedEngine(fens, SHALLOW, DEEP);
     const progress: [number, number][] = [];
     const analyzer = new GameAnalyzer(engine, classifyPhase, { now: () => 1234 });
+    // makeGame() plays Black: only Black's swing (Nf6, ply 6) gets the deep pass.
     const analysis = await analyzer.analyzeGame(makeGame(), { onPly: (d, t) => progress.push([d, t]) });
 
     // Pass 1: the 7 non-terminal positions (the mate is never sent to the engine).
     expect(engine.calls.filter((c) => c.depth === SHALLOW_DEPTH).map((c) => c.index)).toEqual([0, 1, 2, 3, 4, 5, 6]);
-    // Pass 2: both sides of Bc4 (ply 3) and Nf6 (ply 6), each once.
-    expect(engine.calls.filter((c) => c.depth === DEEP_DEPTH).map((c) => c.index)).toEqual([2, 3, 5, 6]);
+    // Pass 2: both sides of Nf6 (ply 6) only; White's Bc4 swing is not re-checked.
+    expect(engine.calls.filter((c) => c.depth === DEEP_DEPTH).map((c) => c.index)).toEqual([5, 6]);
 
     expect(progress.slice(0, 8)).toEqual([1, 2, 3, 4, 5, 6, 7, 8].map((d) => [d, 8]));
-    expect(progress.slice(8)).toEqual([9, 10, 11, 12].map((d) => [d, 12]));
+    expect(progress.slice(8)).toEqual([9, 10].map((d) => [d, 10]));
 
     expect(analysis).toMatchObject({ gameId: 'lichess:abc', engine: 'scripted', analyzedAt: 1234 });
     const moves = analysis.moves!;
     expect(moves).toHaveLength(7);
     expect(moves.map((m) => m.color)).toEqual(['white', 'black', 'white', 'black', 'white', 'black', 'white']);
-    expect(moves.map((m) => m.label)).toEqual(['best', 'best', 'good', 'good', 'good', 'blunder', 'best']);
-
-    // Deep overrides shallow: Bc4 is judged on the deep evals.
-    const bc4 = moves[2]!;
-    expect(bc4.before.depth).toBe(DEEP_DEPTH);
-    expect(bc4.after).toMatchObject({ cp: 20, depth: DEEP_DEPTH });
-    expect(bc4.winProbLoss).toBeLessThan(0.05);
+    expect(moves.filter((m) => m.color === 'black').map((m) => m.label)).toEqual(['best', 'good', 'blunder']);
 
     const nf6 = moves[5]!;
     expect(nf6).toMatchObject({ ply: 6, san: 'Nf6', uci: 'g8f6', phase: 'opening', winProbAfter: 0 });
+    expect(nf6.before.depth).toBe(DEEP_DEPTH);
     expect(nf6.winProbBefore).toBeGreaterThan(0.5);
     expect(nf6.winProbLoss).toBeCloseTo(nf6.winProbBefore, 12);
 
@@ -172,12 +168,33 @@ describe('GameAnalyzer', () => {
     expect(mate.winProbLoss).toBe(0);
   });
 
+  it('as White, re-checks White’s swing and judges it on the deep evals', async () => {
+    const engine = new ScriptedEngine(fens, SHALLOW, DEEP);
+    const analysis = await new GameAnalyzer(engine).analyzeGame(makeGame({ playerColor: 'white', result: 'win' }));
+    expect(engine.calls.filter((c) => c.depth === DEEP_DEPTH).map((c) => c.index)).toEqual([2, 3]);
+    const bc4 = analysis.moves![2]!;
+    expect(bc4.before.depth).toBe(DEEP_DEPTH);
+    expect(bc4.after).toMatchObject({ cp: 20, depth: DEEP_DEPTH });
+    expect(bc4.winProbLoss).toBeLessThan(0.05);
+    expect(bc4.label).toBe('good');
+  });
+
+  it('treats moves up to openingPly as theory: no deep pass, never a mistake', async () => {
+    const engine = new ScriptedEngine(fens, SHALLOW, DEEP);
+    const analysis = await new GameAnalyzer(engine).analyzeGame(makeGame({ openingPly: 6 }));
+    expect(engine.calls.filter((c) => c.depth === DEEP_DEPTH)).toEqual([]);
+    const nf6 = analysis.moves![5]!;
+    expect(nf6.winProbLoss).toBe(0);
+    expect(['best', 'good']).toContain(nf6.label);
+    expect(analysis.summary.firstMistakePly).toBeUndefined();
+  });
+
   it('summarizes the app user’s moves only', async () => {
     const engine = new ScriptedEngine(fens, SHALLOW, DEEP);
     const analysis = await new GameAnalyzer(engine).analyzeGame(makeGame());
     const blackMoves = analysis.moves!.filter((m) => m.color === 'black');
     const expectedAccuracy =
-      blackMoves.reduce((s, m) => s + moveAccuracy(m.winProbBefore, m.winProbAfter), 0) / blackMoves.length;
+      blackMoves.reduce((s, m) => s + moveAccuracy(m.winProbBefore, m.winProbBefore - m.winProbLoss), 0) / blackMoves.length;
 
     expect(analysis.summary).toEqual({
       gameId: 'lichess:abc',
@@ -272,8 +289,8 @@ describe('GameAnalyzer logging', () => {
         engine: 'scripted',
         plies: 7,
         positions: 8,
-        searches: 11,
-        deepRechecks: 4,
+        searches: 9,
+        deepRechecks: 2,
         mistakes: 0,
         blunders: 1,
         accuracy: Math.round(analysis.summary.accuracy * 10) / 10,

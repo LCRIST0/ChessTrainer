@@ -1,4 +1,5 @@
 import { DAY_MS, WINDOW_CAP, WINDOW_DAYS } from '@/core/constants';
+import { isEligible } from '@/core/rules';
 import type {
   AnalysisQueue,
   AppServices,
@@ -60,7 +61,9 @@ function createRepo(clock: () => number): GameRepository & {
     const list = [...games.values()].filter((g) => matches(g, filter)).sort((a, b) => b.playedAt - a.playedAt);
     return filter?.limit !== undefined ? list.slice(0, filter.limit) : list;
   };
-  const windowGames = (now = clock()) => sorted({ since: now - WINDOW_DAYS * DAY_MS }).slice(0, WINDOW_CAP);
+  // Same rules as the real repository (core/rules), so the demo matches production.
+  const windowGames = (now = clock()) =>
+    sorted({ since: now - WINDOW_DAYS * DAY_MS }).filter((g) => isEligible(g, now)).slice(0, WINDOW_CAP);
 
   return {
     games,
@@ -235,6 +238,16 @@ export function createMockServices(options: MockServicesOptions = {}): MockServi
     },
     async failures() {
       return [...failed];
+    },
+    async retainOnly(gameIds) {
+      const keep = new Set(gameIds);
+      const before = pendingIds.length;
+      for (let i = pendingIds.length - 1; i >= 0; i--) {
+        const id = pendingIds[i]!;
+        if (!keep.has(id) && id !== current?.gameId) pendingIds.splice(i, 1);
+      }
+      emit();
+      return before - pendingIds.length;
     },
   };
 

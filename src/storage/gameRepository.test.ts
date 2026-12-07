@@ -59,7 +59,7 @@ describe('DexieGameRepository: analyzed window', () => {
     expect((await repo.getAnalyzedWindow(NOW)).map((g) => g.id)).toEqual([inside.id, edge.id]);
   });
 
-  it('caps at 200 games in total across time classes, newest first', async () => {
+  it('caps at WINDOW_CAP games in total across time classes, newest first', async () => {
     const games = Array.from({ length: 250 }, (_, i) =>
       makeGame({ playedAt: NOW - i * 60_000, timeClass: timeClassFor(i), site: i % 2 ? 'lichess' : 'chesscom' }),
     );
@@ -70,9 +70,22 @@ describe('DexieGameRepository: analyzed window', () => {
     expect(new Set(window.map((g) => g.timeClass)).size).toBe(5);
   });
 
-  it('uses what exists when there are fewer than 200 games', async () => {
+  it('uses what exists when there are fewer than WINDOW_CAP games', async () => {
     await repo.upsertGames(Array.from({ length: 12 }, (_, i) => makeGame({ playedAt: NOW - i * DAY_MS })));
     expect(await repo.getAnalyzedWindow(NOW)).toHaveLength(12);
+  });
+
+  it('skips games against opponents below half the rating and unrated ones before applying the cap', async () => {
+    const strong = Array.from({ length: WINDOW_CAP }, (_, i) =>
+      makeGame({ playedAt: NOW - (i + 10) * 60_000, opponentRating: 300 }),
+    );
+    const weak = makeGame({ playedAt: NOW - 1000, opponentRating: 249 });
+    const unrated = makeGame({ playedAt: NOW - 2000, opponentRating: undefined });
+    await repo.upsertGames([weak, unrated, ...strong]);
+    const window = await repo.getAnalyzedWindow(NOW);
+    expect(window).toHaveLength(WINDOW_CAP);
+    expect(window.map((g) => g.id)).not.toContain(weak.id);
+    expect(window.map((g) => g.id)).not.toContain(unrated.id);
   });
 });
 

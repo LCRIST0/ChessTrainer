@@ -32,13 +32,13 @@ function setup(overrides: Partial<AppDeps> = {}) {
     getAnalysis: vi.fn(async (id: string) => analyses.get(id)),
     pruneOutsideWindow: vi.fn(async () => 0),
   } as unknown as GameRepository;
-  const queue = { enqueue: vi.fn(async () => {}), start: vi.fn() } as unknown as AnalysisQueue;
+  const queue = { enqueue: vi.fn(async () => {}), start: vi.fn(), retainOnly: vi.fn(async () => 0) } as unknown as AnalysisQueue;
   const lichess = { site: 'lichess' } as GameSource;
   const chesscom = { site: 'chesscom' } as GameSource;
   const syncSite = vi.fn(async ({ source }: SiteSyncArgs) => ({ site: source.site, newGames: 2 }));
   const logs = {} as AppDeps['logs'];
   const deps: AppDeps = { repo, queue, logs, sources: { lichess, chesscom }, syncSite, now: () => 1000, ...overrides };
-  return { deps, repo, queue, syncSite, services: createAppServices(deps) };
+  return { deps, repo, queue, syncSite, services: createAppServices(deps).services };
 }
 
 describe('createAppServices.sync', () => {
@@ -50,6 +50,7 @@ describe('createAppServices.sync', () => {
     expect(syncSite.mock.calls[0]![0].username).toBe('lucas');
     expect(result).toEqual({ newGames: 2, errors: [] });
     expect(repo.pruneOutsideWindow).toHaveBeenCalledWith(1000);
+    expect(queue.retainOnly).toHaveBeenCalledWith(['g3', 'g2', 'g1']);
     expect(queue.enqueue).toHaveBeenCalledWith(['g3', 'g2']);
     expect(queue.start).toHaveBeenCalled();
   });
@@ -71,9 +72,19 @@ describe('createAppServices.sync', () => {
   it('does not start the queue when nothing needs analysis', async () => {
     const { deps } = setup();
     (deps.repo.getAnalyzedWindow as ReturnType<typeof vi.fn>).mockResolvedValue([game('g1')]);
-    const services = createAppServices(deps);
+    const services = createAppServices(deps).services;
     await services.sync({ lichess: 'a' });
     expect(deps.queue.enqueue).not.toHaveBeenCalled();
     expect(deps.queue.start).not.toHaveBeenCalled();
+  });
+});
+
+describe('createAppServices.resumeQueue', () => {
+  it('drops queued games outside the window before starting', async () => {
+    const { deps } = setup();
+    const { resumeQueue } = createAppServices(deps);
+    await resumeQueue();
+    expect(deps.queue.retainOnly).toHaveBeenCalledWith(['g3', 'g2', 'g1']);
+    expect(deps.queue.start).toHaveBeenCalled();
   });
 });

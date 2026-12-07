@@ -30,7 +30,7 @@ describe('GamesScreen', () => {
     const queued = rows().find((r) => within(r).queryByText('SlowAndSteady'))!;
     expect(within(queued).getByText('Queued')).toBeInTheDocument();
     const outside = rows().find((r) => within(r).queryByText('speedy_sam'))!;
-    expect(within(outside).getByText('Outside window')).toBeInTheDocument();
+    expect(within(outside).getByText(/^Skipped: older than 90 days/)).toBeInTheDocument();
     const analyzed = rows().find((r) => within(r).queryByText('pawnstorm_91'))!;
     expect(within(analyzed).getByText('Analyzed')).toBeInTheDocument();
     expect(within(analyzed).getByText(/^\d+\.\d$/)).toBeInTheDocument();

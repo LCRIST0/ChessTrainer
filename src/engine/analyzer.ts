@@ -189,8 +189,12 @@ export class GameAnalyzer implements Analyzer {
     }
     const shallowDone = performance.now();
 
+    // Moves up to openingPly are known theory: never a mistake, never re-checked.
+    const theoryPly = game.openingPly ?? 0;
     const deepIndexes = new Set<number>();
     for (let ply = 1; ply < fens.length; ply++) {
+      // Only the player's moves feed stats and drills, so only they get the deep pass.
+      if (ply <= theoryPly || sideToMove(fens[ply - 1]!) !== game.playerColor) continue;
       const loss = this.lossAt(ply, fens, shallow, terminal);
       if (loss >= DEEP_RECHECK_SWING) {
         for (const index of [ply - 1, ply]) if (!terminal.has(index)) deepIndexes.add(index);
@@ -219,7 +223,7 @@ export class GameAnalyzer implements Analyzer {
       const color = sideToMove(fens[ply - 1]!);
       const winProbBefore = winProbFor(before, color);
       const winProbAfter = winProbFor(after, color);
-      const winProbLoss = Math.max(0, winProbBefore - winProbAfter);
+      const winProbLoss = ply <= theoryPly ? 0 : Math.max(0, winProbBefore - winProbAfter);
       const uci = ucis[ply - 1]!;
       moves.push({
         ply,
@@ -245,6 +249,7 @@ export class GameAnalyzer implements Analyzer {
       positions: fens.length,
       searches,
       deepRechecks: deepIndexes.size,
+      theoryPly,
       shallowMs: Math.round(shallowDone - started),
       deepMs: Math.round(deepDone - shallowDone),
       ms,
@@ -284,7 +289,8 @@ export function summarize(gameId: string, moves: readonly MoveEval[], playerColo
 
   const summary: GameSummary = {
     gameId,
-    accuracy: gameAccuracy(mine.map((m) => moveAccuracy(m.winProbBefore, m.winProbAfter))),
+    // Uses winProbLoss so theory moves (loss forced to 0) count as accurate.
+    accuracy: gameAccuracy(mine.map((m) => moveAccuracy(m.winProbBefore, m.winProbBefore - m.winProbLoss))),
     counts,
   };
 

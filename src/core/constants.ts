@@ -2,8 +2,14 @@
 
 /** Analyzed window: games from the last N days... */
 export const WINDOW_DAYS = 90;
-/** ...capped at this many games in total (all time controls), newest first. */
-export const WINDOW_CAP = 200;
+/** ...capped at this many eligible games in total (all time controls), newest first. */
+export const WINDOW_CAP = 100;
+/**
+ * A game is analyzed only if the opponent was rated at least this share of the
+ * player's rating at the time of the game (500 → opponents 250+). Games against
+ * much weaker players teach little and would skew patterns and bot targets.
+ */
+export const MIN_OPPONENT_RATING_RATIO = 0.5;
 /** Below this many games in the window, patterns are "low confidence". */
 export const LOW_CONFIDENCE_GAMES = 30;
 /** A pattern needs this many occurrences to become a drill or bot target. */
@@ -22,7 +28,7 @@ export const LABEL_THRESHOLDS = {
 
 /** Engine depths for the two-pass analysis. */
 export const SHALLOW_DEPTH = 10;
-export const DEEP_DEPTH = 18;
+export const DEEP_DEPTH = 14;
 /** A shallow-pass swing at least this large gets a deep re-check. */
 export const DEEP_RECHECK_SWING = 0.05;
 
