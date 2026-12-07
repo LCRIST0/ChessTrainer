@@ -1,10 +1,15 @@
 import { useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import type { SyncProgress, SyncResult, Usernames } from '@/core/contracts';
 import type { Site } from '@/core/types';
 import { useServices } from '../services';
 import { usePersistentUsernames } from '../hooks/usePersistentUsernames';
 import { QueuePanel } from '../components/QueuePanel';
 import { SITE_NAMES } from '../lib/format';
+import { siteLogLink } from '../lib/logs';
+import { getLogger } from '@/log';
+
+const log = getLogger('ui');
 
 type SiteProgress = Partial<Record<Site, SyncProgress>>;
 
@@ -21,6 +26,7 @@ export function ConnectScreen() {
   const [siteProgress, setSiteProgress] = useState<SiteProgress>({});
   const [result, setResult] = useState<SyncResult | undefined>();
   const [formError, setFormError] = useState<string | undefined>();
+  const [syncFailed, setSyncFailed] = useState(false);
 
   const onSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -30,14 +36,19 @@ export function ConnectScreen() {
       return;
     }
     setFormError(undefined);
+    log.info('ui.sync_clicked', 'Sync clicked', {
+      sites: (['lichess', 'chesscom'] as const).filter((s) => usernames[s]),
+    });
     setSaved(usernames);
     setSyncing(true);
     setResult(undefined);
+    setSyncFailed(false);
     setSiteProgress({});
     try {
       const res = await services.sync(usernames, (p) => setSiteProgress((prev) => ({ ...prev, [p.site]: p })));
       setResult(res);
     } catch (err) {
+      setSyncFailed(true);
       setFormError(err instanceof Error ? err.message : 'Sync failed.');
     } finally {
       setSyncing(false);
@@ -80,6 +91,12 @@ export function ConnectScreen() {
           {formError && (
             <p role="alert" className="error">
               {formError}
+              {syncFailed && (
+                <>
+                  {' '}
+                  <Link to="/log?level=warn,error">See what happened</Link>
+                </>
+              )}
             </p>
           )}
         </form>
@@ -92,7 +109,13 @@ export function ConnectScreen() {
               return (
                 <li key={site} className={p.error ? 'error' : undefined}>
                   <strong>{SITE_NAMES[site]}:</strong>{' '}
-                  {p.error ? `Error — ${p.error}` : `${p.imported} games ${p.done ? 'checked. Done.' : 'checked…'}`}
+                  {p.error ? (
+                    <>
+                      Error — {p.error} <Link to={siteLogLink(site)}>See what happened</Link>
+                    </>
+                  ) : (
+                    `${p.imported} games ${p.done ? 'checked. Done.' : 'checked…'}`
+                  )}
                 </li>
               );
             })}
