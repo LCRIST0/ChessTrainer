@@ -1,5 +1,6 @@
 import type { Engine, EvaluateOptions } from '@/core/contracts';
 import type { PositionEval } from '@/core/types';
+import { getLogger } from '@/log';
 import { abortError } from './abort';
 import { createWorkerTransport, type UciTransport } from './transport';
 import { parseBestMove, parseInfoLine, toWhitePov, type UciInfo } from './uci';
@@ -11,7 +12,13 @@ export interface StockfishOptions {
   threads?: number;
   /** Rejects init() if the engine never answers (e.g. the WASM failed to load). */
   initTimeoutMs?: number;
+  /** Where the engine was loaded from; only reported in the log. */
+  url?: string;
 }
+
+const log = getLogger('engine');
+
+type Phase = 'idle' | 'initializing' | 'ready' | 'failed';
 
 const DEFAULTS = { hashMb: 32, initTimeoutMs: 30_000 };
 
@@ -28,6 +35,7 @@ export class StockfishEngine implements Engine {
   private initPromise?: Promise<void>;
   private tail: Promise<unknown> = Promise.resolve();
   private terminated = false;
+  private phase: Phase = 'idle';
   /** Rejects whatever is currently waiting on the engine (init or a search). */
   private failActive?: (err: Error) => void;
 
@@ -35,7 +43,7 @@ export class StockfishEngine implements Engine {
     this.transport = transport;
     this.id = id;
     this.options = options;
-    transport.onError?.((err) => this.failActive?.(err));
+    transport.onError?.((err) => this.onWorkerError(err));
   }
 
   init(): Promise<void> {
@@ -58,18 +66,51 @@ export class StockfishEngine implements Engine {
   terminate(): void {
     if (this.terminated) return;
     this.terminated = true;
+    log.debug('engine.terminated', 'Analysis engine shut down', { id: this.id, phase: this.phase });
     this.failActive?.(new Error('Engine terminated'));
     this.transport.terminate();
   }
 
+  private onWorkerError(err: Error): void {
+    // During init the failure is reported once, as engine.init_failed.
+    if (this.phase !== 'initializing') {
+      log.error('engine.worker_error', `The analysis engine stopped working: ${err.message}`, { id: this.id, phase: this.phase }, err);
+    }
+    this.failActive?.(err);
+  }
+
   private async runInit(): Promise<void> {
     const timeoutMs = this.options.initTimeoutMs ?? DEFAULTS.initTimeoutMs;
-    await this.request('uci', (line) => line === 'uciok', timeoutMs);
-    this.transport.send(`setoption name Hash value ${this.options.hashMb ?? DEFAULTS.hashMb}`);
-    if (this.options.threads !== undefined) {
-      this.transport.send(`setoption name Threads value ${Math.max(1, Math.floor(this.options.threads))}`);
+    const threads = this.options.threads === undefined ? 1 : Math.max(1, Math.floor(this.options.threads));
+    const hashMb = this.options.hashMb ?? DEFAULTS.hashMb;
+    this.phase = 'initializing';
+    log.info('engine.starting', `Starting the analysis engine (${this.id})`, {
+      id: this.id,
+      url: this.options.url,
+      threads,
+      hashMb,
+      crossOriginIsolated: globalThis.crossOriginIsolated === true,
+      hardwareConcurrency: globalThis.navigator?.hardwareConcurrency,
+    });
+    const start = performance.now();
+    let step = 'uci';
+    try {
+      await this.request('uci', (line) => line === 'uciok', timeoutMs);
+      this.transport.send(`setoption name Hash value ${hashMb}`);
+      if (this.options.threads !== undefined) this.transport.send(`setoption name Threads value ${threads}`);
+      step = 'isready';
+      await this.request('isready', (line) => line === 'readyok', timeoutMs);
+    } catch (err) {
+      this.phase = 'failed';
+      // Shutting down mid-start is deliberate, not a failure.
+      if (this.terminated) throw err;
+      const ms = Math.round(performance.now() - start);
+      const reason = err instanceof Error ? err.message : String(err);
+      log.error('engine.init_failed', `The analysis engine could not start: ${reason}`, { id: this.id, url: this.options.url, step, ms, timeoutMs }, err);
+      throw err;
     }
-    await this.request('isready', (line) => line === 'readyok', timeoutMs);
+    this.phase = 'ready';
+    log.info('engine.ready', `Analysis engine ready (${this.id})`, { id: this.id, ms: Math.round(performance.now() - start) });
   }
 
   /** Sends `cmd` and resolves on the first line matching `done`. */
@@ -137,6 +178,8 @@ export class StockfishEngine implements Engine {
         if (!best) return;
         cleanup();
         if (stopped) {
+          // Pausing aborts searches all the time; only worth a debug line.
+          log.debug('engine.search_aborted', 'Engine search stopped before finishing', { id: this.id, depth, reachedDepth: (exact ?? bounded)?.depth ?? 0 });
           reject(abortError());
           return;
         }
@@ -184,14 +227,9 @@ export function createBrowserEngine(): StockfishEngine {
   const base = import.meta.env.BASE_URL ?? '/';
   if (globalThis.crossOriginIsolated === true) {
     const threads = pickThreadCount(globalThis.navigator?.hardwareConcurrency);
-    return new StockfishEngine(
-      createWorkerTransport(`${base}engine/stockfish-19-lite.js`),
-      ENGINE_IDS.multiThreaded,
-      { threads },
-    );
+    const url = `${base}engine/stockfish-19-lite.js`;
+    return new StockfishEngine(createWorkerTransport(url), ENGINE_IDS.multiThreaded, { threads, url });
   }
-  return new StockfishEngine(
-    createWorkerTransport(`${base}engine/stockfish-19-lite-single.js`),
-    ENGINE_IDS.singleThreaded,
-  );
+  const url = `${base}engine/stockfish-19-lite-single.js`;
+  return new StockfishEngine(createWorkerTransport(url), ENGINE_IDS.singleThreaded, { url });
 }
