@@ -80,10 +80,9 @@ export function createAppServices(deps: AppDeps): AppServices {
       const site = jobs[i]!.site;
       if (outcome.status === 'fulfilled') {
         newGames += outcome.value.newGames;
-        log.info('sync.site_done', `${site}: ${outcome.value.newGames} new games`, { site, newGames: outcome.value.newGames });
       } else {
+        // syncSite already logged sync.site_failed with the full error.
         const message = outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason);
-        log.error('sync.site_failed', `${site}: sync failed`, { site, username: jobs[i]!.username }, outcome.reason);
         errors.push({ site, message });
         onProgress?.({ site, imported: 0, done: true, error: message });
       }
