@@ -6,3 +6,4 @@ coverage
 .env
 .env.*
 tsconfig.tsbuildinfo
+public/engine/
