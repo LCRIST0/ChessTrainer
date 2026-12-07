@@ -57,13 +57,13 @@ describe('ConnectScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sync games' }));
 
     const link = await screen.findByRole('link', { name: 'See what happened' });
-    expect(link).toHaveAttribute('href', '/log?scope=import.chesscom&level=warn,error');
+    expect(link).toHaveAttribute('href', '/log?scope=import.chesscom,sync,http&level=warn,error');
     const [clicked] = await services.logs.query({ text: 'ui.sync_clicked' });
     expect(clicked?.data).toEqual({ sites: ['lichess', 'chesscom'] });
 
     fireEvent.click(link);
     expect(await screen.findByRole('heading', { name: 'Activity log' })).toBeInTheDocument();
-    expect(screen.getByTestId('location')).toHaveTextContent('/log?scope=import.chesscom&level=warn,error');
+    expect(screen.getByTestId('location')).toHaveTextContent('/log?scope=import.chesscom,sync,http&level=warn,error');
     expect(await screen.findByText('chesscom answered 404: user not found')).toBeInTheDocument();
   });
 

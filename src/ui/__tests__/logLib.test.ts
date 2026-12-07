@@ -57,10 +57,10 @@ describe('log filters <-> URL', () => {
   });
 
   it('links a failed site to its warnings and errors', () => {
-    expect(siteLogLink('chesscom')).toBe('/log?scope=import.chesscom&level=warn,error');
+    expect(siteLogLink('chesscom')).toBe('/log?scope=import.chesscom,sync,http&level=warn,error');
     expect(parseLogFilters(siteLogLink('lichess').split('?')[1]!)).toMatchObject({
       levels: ['warn', 'error'],
-      scopes: ['import.lichess'],
+      scopes: ['import.lichess', 'sync', 'http'],
       sessionOnly: true,
     });
   });

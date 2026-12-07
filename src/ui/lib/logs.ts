@@ -146,7 +146,8 @@ export function logExportFileName(at: number): string {
 
 /** Deep link from a failed site sync to its warnings and errors in this session. */
 export function siteLogLink(site: Site): string {
-  return `/log?scope=import.${site}&level=warn,error`;
+  // sync.* and http.* carry the site in their data, so include those scopes too.
+  return `/log?scope=import.${site},sync,http&level=warn,error`;
 }
 
 /** Entry count from an exportJson() report; tolerates other shapes. */
