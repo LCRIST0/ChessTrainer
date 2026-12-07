@@ -1,6 +1,9 @@
 import type { GameRepository, GameSource, OpeningLookup, SyncProgress } from '@/core/contracts';
 import type { Game, Site } from '@/core/types';
-import { isAbortError } from './http';
+import { getLogger } from '@/log';
+import { SITE_LABELS, isAbortError } from './http';
+
+const log = getLogger('sync');
 
 export interface SyncSiteOptions {
   source: GameSource;
@@ -19,8 +22,6 @@ export interface SyncSiteResult {
   newGames: number;
 }
 
-const SITE_LABELS: Record<Site, string> = { lichess: 'Lichess', chesscom: 'Chess.com' };
-
 /**
  * Imports games newer than the last sync for one site/user.
  * SyncState only advances after the whole fetch succeeds: Lichess streams
@@ -31,13 +32,17 @@ export async function syncSite(opts: SyncSiteOptions): Promise<SyncSiteResult> {
   const site = source.site;
   // Both sites treat usernames case-insensitively; one state per account.
   const username = opts.username.trim().toLowerCase();
+  const label = SITE_LABELS[site];
   let imported = 0;
   onProgress?.({ site, imported, done: false });
+  const started = performance.now();
 
   try {
-    if (!username) throw new Error(`${SITE_LABELS[site]}: username is empty.`);
+    if (!username) throw new Error(`${label}: username is empty.`);
     const state = await repo.getSyncState(site, username);
     const since = state?.lastGameAt;
+    log.info('sync.site_started', `Syncing ${label} games for ${username}.`, { site, username, since: since ?? null });
+    const done = log.time('sync.site_done', `${label} sync finished.`, { site });
 
     const fetched = await source.fetchGames(username, {
       since,
@@ -55,19 +60,26 @@ export async function syncSite(opts: SyncSiteOptions): Promise<SyncSiteResult> {
     const newGames = await repo.upsertGames(games);
 
     const newest = games.reduce((max, g) => Math.max(max, g.playedAt), since ?? -Infinity);
+    const lastGameAt = Number.isFinite(newest) ? newest : undefined;
     await repo.setSyncState({
       site,
       username,
-      ...(Number.isFinite(newest) ? { lastGameAt: newest } : {}),
+      ...(lastGameAt !== undefined ? { lastGameAt } : {}),
       lastSyncAt: now(),
     });
 
+    done({ newGames, lastGameAt: lastGameAt ?? null });
     onProgress?.({ site, imported, done: true });
     return { site, newGames };
   } catch (err) {
     const message = readableMessage(site, err);
     onProgress?.({ site, imported, done: true, error: message });
-    if (isAbortError(err)) throw err;
+    const ms = Math.round(performance.now() - started);
+    if (isAbortError(err)) {
+      log.info('sync.site_cancelled', `${label} sync cancelled.`, { site, imported, ms });
+      throw err;
+    }
+    log.error('sync.site_failed', message, { site, imported, ms }, err);
     throw new Error(message, { cause: err });
   }
 }

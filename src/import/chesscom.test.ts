@@ -2,8 +2,17 @@ import archives from './__fixtures__/chesscom-archives.json';
 import oct from './__fixtures__/chesscom-2025-10.json';
 import nov from './__fixtures__/chesscom-2025-11.json';
 import dec from './__fixtures__/chesscom-2025-12.json';
-import { fakeFetch, jsonResponse } from './__fixtures__/fakeFetch';
-import { ChessComSource, mapChessComGame, parseClocks, selectArchives, toResult } from './chesscom';
+import { MemorySink, configureLogging, resetLogging } from '@/log';
+import { fakeFetch, instantSleep, jsonResponse } from './__fixtures__/fakeFetch';
+import {
+  ChessComSource,
+  classifyChessComGame,
+  mapChessComGame,
+  monthLabel,
+  parseClocks,
+  selectArchives,
+  toResult,
+} from './chesscom';
 
 const BASE = 'https://api.chess.com/pub/player/testuser/games';
 
@@ -97,15 +106,123 @@ describe('ChessComSource', () => {
     expect(calls).toHaveLength(2); // archives + first month, then stopped
   });
 
-  it('turns network failures into readable errors', async () => {
-    const src = new ChessComSource(async () => {
-      throw new TypeError('Failed to fetch');
+  it('turns network failures into readable, step-named errors after retrying', async () => {
+    const timer = instantSleep();
+    let calls = 0;
+    const src = new ChessComSource(
+      async () => {
+        calls++;
+        throw new TypeError('Failed to fetch');
+      },
+      { sleep: timer.sleep, isOnline: () => true },
+    );
+    await expect(src.fetchGames('lcrist0')).rejects.toThrow(
+      'Chess.com: could not load the archive list for lcrist0 (blocked by the browser or offline) after 3 attempts.',
+    );
+    expect(calls).toBe(3);
+  });
+
+  it('retries a month that fails once without CORS headers, then continues', async () => {
+    let novCalls = 0;
+    const fake = fakeFetch({
+      [`${BASE}/archives`]: () => jsonResponse(archives),
+      [`${BASE}/2025/10`]: () => jsonResponse(oct),
+      [`${BASE}/2025/11`]: () => {
+        novCalls++;
+        if (novCalls === 1) throw new TypeError('Failed to fetch');
+        return jsonResponse(nov);
+      },
+      [`${BASE}/2025/12`]: () => jsonResponse(dec),
     });
-    await expect(src.fetchGames('x')).rejects.toThrow('Chess.com: network error (Failed to fetch).');
+    const src = new ChessComSource(fake.fetch, { sleep: instantSleep().sleep });
+    const games = await src.fetchGames('TestUser');
+    expect(games).toHaveLength(5);
+    expect(novCalls).toBe(2);
+  });
+
+  it('names the month when a monthly archive keeps failing', async () => {
+    const fake = fakeFetch({
+      [`${BASE}/archives`]: () => jsonResponse(archives),
+      [`${BASE}/2025/10`]: () => new Response('', { status: 503 }),
+    });
+    const src = new ChessComSource(fake.fetch, { sleep: instantSleep().sleep });
+    await expect(src.fetchGames('TestUser')).rejects.toMatchObject({
+      message: 'Chess.com: could not load games for 2025/10 (HTTP 503) after 3 attempts.',
+      status: 503,
+    });
+  });
+});
+
+describe('ChessComSource logging', () => {
+  let sink: MemorySink;
+  beforeEach(() => {
+    resetLogging(); // drop entries buffered by earlier tests
+    sink = new MemorySink();
+    configureLogging({ sinks: [sink] });
+  });
+  afterEach(() => resetLogging());
+
+  it('logs the archive list, each month with skip reasons, and the total', async () => {
+    const { src } = source();
+    await src.fetchGames('TestUser');
+    const info = sink.snapshot().filter((e) => e.scope === 'import.chesscom');
+
+    expect(info.find((e) => e.event === 'chesscom.archives_loaded')?.data).toEqual({
+      username: 'testuser',
+      months: 3,
+      selected: ['2025/10', '2025/11', '2025/12'],
+    });
+    const months = info.filter((e) => e.event === 'chesscom.month_done');
+    expect(months.map((e) => [e.data?.month, e.data?.kept])).toEqual([
+      ['2025/10', 1],
+      ['2025/11', 2],
+      ['2025/12', 2],
+    ]);
+    expect(months[1]?.data?.skipped).toMatchObject({ variant: 1 });
+    expect(months[2]?.data?.skipped).toMatchObject({ customStart: 1 });
+    expect(months[0]?.data?.ms).toEqual(expect.any(Number));
+    expect(info.at(-1)).toMatchObject({
+      level: 'info',
+      event: 'chesscom.fetch_done',
+      data: { username: 'testuser', games: 5, ms: expect.any(Number) },
+    });
+  });
+
+  it('warns about a PGN it cannot parse instead of dropping it silently', async () => {
+    const broken = {
+      url: 'https://www.chess.com/game/live/13',
+      uuid: 'uuid-broken',
+      rules: 'chess',
+      end_time: 1762300000,
+      pgn: '[Event "Live Chess"]\n\n1. e4 e5 2. Ke3 1-0\n',
+      white: { username: 'TestUser', result: 'win' },
+      black: { username: 'Opp', result: 'resigned' },
+    };
+    const fake = fakeFetch({
+      [`${BASE}/archives`]: () => jsonResponse({ archives: [`${BASE}/2025/11`] }),
+      [`${BASE}/2025/11`]: () => jsonResponse({ games: [broken, ...nov.games] }),
+    });
+    const games = await new ChessComSource(fake.fetch).fetchGames('TestUser');
+    expect(games.map((g) => g.siteGameId)).not.toContain('uuid-broken');
+
+    const warn = sink.snapshot().filter((e) => e.event === 'chesscom.pgn_parse_failed');
+    expect(warn).toEqual([
+      expect.objectContaining({ level: 'warn', data: { url: 'https://www.chess.com/game/live/13' } }),
+    ]);
+    const month = sink.snapshot().find((e) => e.event === 'chesscom.month_done');
+    expect(month?.data?.skipped).toMatchObject({ pgnParseFailed: 1, variant: 1 });
   });
 });
 
 describe('chess.com helpers', () => {
+  it('labels archive months and names skip reasons', () => {
+    expect(monthLabel(`${BASE}/2026/11`)).toBe('2026/11');
+    expect(classifyChessComGame({ rules: 'chess960' }, 'u')).toEqual({ skip: 'variant' });
+    expect(classifyChessComGame({ rules: 'chess', end_time: 1, pgn: '1. e4', white: { username: 'x' } }, 'u')).toEqual({
+      skip: 'notPlayer',
+    });
+  });
+
   it('maps result codes', () => {
     expect(toResult('win')).toBe('win');
     for (const code of ['agreed', 'repetition', 'stalemate', 'insufficient', '50move', 'timevsinsufficient']) {

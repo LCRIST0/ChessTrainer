@@ -1,6 +1,7 @@
 import ndjson from './__fixtures__/lichess-games.ndjson?raw';
-import { byteChunks, fakeFetch, streamOf } from './__fixtures__/fakeFetch';
-import { LichessSource, mapLichessGame } from './lichess';
+import { MemorySink, configureLogging, resetLogging } from '@/log';
+import { byteChunks, fakeFetch, instantSleep, streamOf } from './__fixtures__/fakeFetch';
+import { LichessSource, classifyLichessGame, mapLichessGame } from './lichess';
 
 const USER_URL = 'https://lichess.org/api/games/user/TestUser';
 
@@ -97,6 +98,7 @@ describe('LichessSource', () => {
     await expect(missing.fetchGames('nobody')).rejects.toThrow('Lichess: user "nobody" not found.');
     const limited = new LichessSource(
       fakeFetch({ 'https://lichess.org/api/games/user/x': () => new Response('', { status: 429 }) }).fetch,
+      { sleep: instantSleep().sleep },
     );
     await expect(limited.fetchGames('x')).rejects.toThrow(/too many requests/);
   });
@@ -117,5 +119,51 @@ describe('LichessSource', () => {
       'U',
     );
     expect(g).toMatchObject({ playerColor: 'white', result: 'draw', opponentName: 'Anonymous', rated: false });
+  });
+});
+
+describe('LichessSource logging and failures', () => {
+  let sink: MemorySink;
+  beforeEach(() => {
+    resetLogging(); // drop entries buffered by earlier tests
+    sink = new MemorySink();
+    configureLogging({ sinks: [sink] });
+  });
+  afterEach(() => resetLogging());
+
+  it('logs start and finish with skip counts', async () => {
+    const { src } = source();
+    const games = await src.fetchGames('TestUser');
+    const entries = sink.snapshot().filter((e) => e.scope === 'import.lichess');
+    expect(entries[0]).toMatchObject({
+      level: 'info',
+      event: 'lichess.fetch_started',
+      data: { username: 'TestUser', since: null },
+    });
+    const done = entries.find((e) => e.event === 'lichess.fetch_done');
+    expect(done?.data).toMatchObject({
+      username: 'TestUser',
+      games: games.length,
+      ms: expect.any(Number),
+      skipped: { variant: expect.any(Number), status: expect.any(Number), noMoves: expect.any(Number), notPlayer: expect.any(Number) },
+    });
+  });
+
+  it('names the step when the stream breaks mid-download', async () => {
+    const broken = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.error(new TypeError('network error'));
+      },
+    });
+    const src = new LichessSource(fakeFetch({ [USER_URL]: () => new Response(broken, { status: 200 }) }).fetch);
+    await expect(src.fetchGames('TestUser')).rejects.toThrow(
+      'Lichess: connection lost while trying to load games for TestUser (network error).',
+    );
+  });
+
+  it('names skip reasons', () => {
+    expect(classifyLichessGame({ id: 'x', variant: 'chess960', moves: 'e4' }, 'u')).toEqual({ skip: 'variant' });
+    expect(classifyLichessGame({ id: 'x', status: 'aborted', moves: 'e4' }, 'u')).toEqual({ skip: 'status' });
+    expect(classifyLichessGame({ id: 'x' }, 'u')).toEqual({ skip: 'noMoves' });
   });
 });

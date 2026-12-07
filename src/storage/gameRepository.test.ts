@@ -1,4 +1,5 @@
 import { DAY_MS, WINDOW_CAP } from '@/core/constants';
+import { MemorySink, configureLogging, resetLogging } from '@/log';
 import { createDatabase, type ChessTrainerDB } from './db';
 import { DexieGameRepository } from './gameRepository';
 import { makeAnalysis, makeGame, timeClassFor } from './__fixtures__/games';
@@ -123,5 +124,46 @@ describe('DexieGameRepository: sync state', () => {
     await repo.upsertGames([makeGame()]);
     expect(await new DexieGameRepository(other).countGames()).toBe(0);
     await other.delete();
+  });
+});
+
+describe('DexieGameRepository: logging', () => {
+  let sink: MemorySink;
+  beforeEach(() => {
+    resetLogging(); // drop entries buffered by earlier tests
+    sink = new MemorySink();
+    configureLogging({ sinks: [sink] });
+  });
+  afterEach(() => resetLogging());
+
+  const byEvent = (event: string) => sink.snapshot().filter((e) => e.event === event);
+
+  it('logs upserts and only non-empty prunes', async () => {
+    const g = makeGame({ playedAt: NOW - 120 * DAY_MS });
+    await repo.upsertGames([g, makeGame({ playedAt: NOW })]);
+    await repo.upsertGames([g]);
+    expect(byEvent('storage.upsert').map((e) => e.data)).toEqual([
+      { count: 2, new: 2 },
+      { count: 1, new: 0 },
+    ]);
+
+    await repo.saveAnalysis(makeAnalysis(g.id));
+    await repo.pruneOutsideWindow(NOW);
+    await repo.pruneOutsideWindow(NOW);
+    expect(byEvent('storage.pruned')).toEqual([
+      expect.objectContaining({ level: 'info', scope: 'storage', data: { count: 1 } }),
+    ]);
+  });
+
+  it('logs and rethrows Dexie failures', async () => {
+    db.close();
+    await expect(repo.upsertGames([makeGame()])).rejects.toMatchObject({ name: 'DatabaseClosedError' });
+    expect(byEvent('storage.upsert_failed')).toEqual([
+      expect.objectContaining({
+        level: 'error',
+        data: { count: 1 },
+        error: expect.objectContaining({ name: 'DatabaseClosedError' }),
+      }),
+    ]);
   });
 });

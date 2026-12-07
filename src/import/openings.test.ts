@@ -1,3 +1,4 @@
+import { MemorySink, configureLogging, resetLogging } from '@/log';
 import { buildOpeningData, createOpeningLookup, loadDefaultOpeningLookup } from './openings';
 
 const data = buildOpeningData([
@@ -46,7 +47,12 @@ describe('createOpeningLookup', () => {
 });
 
 describe('bundled openings data (smoke)', () => {
-  it('loads lazily and names common openings', async () => {
+  afterEach(() => resetLogging());
+
+  it('loads lazily, logs once, and names common openings', async () => {
+    resetLogging();
+    const sink = new MemorySink();
+    configureLogging({ sinks: [sink] });
     const def = await loadDefaultOpeningLookup();
     expect(def.match(['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6'])).toMatchObject({
       eco: 'C70',
@@ -55,5 +61,14 @@ describe('bundled openings data (smoke)', () => {
     });
     expect(def.match(['e4', 'c5'])).toMatchObject({ eco: 'B20', name: 'Sicilian Defense', ply: 2 });
     expect(await loadDefaultOpeningLookup()).toBe(def); // cached
+    const loaded = sink.snapshot().filter((e) => e.event === 'openings.loaded');
+    expect(loaded).toEqual([
+      expect.objectContaining({
+        level: 'info',
+        scope: 'openings',
+        data: { positions: expect.any(Number), ms: expect.any(Number) },
+      }),
+    ]);
+    expect(loaded[0]?.data?.positions).toBeGreaterThan(1000);
   });
 });
