@@ -2,7 +2,7 @@
 // captures uncaught errors, and returns the LogReader the UI reads from.
 
 import type { LogQuery, LogReader } from '@/core/contracts';
-import type { LogEntry } from '@/core/types';
+import type { LogEntry, LogScope } from '@/core/types';
 import { configureLogging, getLogger, sessionId } from './logger';
 import { IdbLogSink, LogDB } from './idbSink';
 import { ConsoleSink, MemorySink } from './sinks';
@@ -37,6 +37,17 @@ function captureGlobalErrors(): void {
   });
 }
 
+/**
+ * Debug entries are stored only for these scopes: they explain sync failures.
+ * Engine and queue debug lines (several per game) stay in the live view, so a
+ * large analysis run cannot push sync history out of the 5,000-entry store.
+ */
+const PERSISTED_DEBUG_SCOPES = new Set<LogScope>(['http', 'import.lichess', 'import.chesscom', 'sync']);
+
+export function shouldPersist(entry: LogEntry): boolean {
+  return entry.level !== 'debug' || PERSISTED_DEBUG_SCOPES.has(entry.scope);
+}
+
 export interface LoggingHandle {
   reader: LogReader;
   /** Writes buffered entries now (for tests and before unload). */
@@ -44,7 +55,7 @@ export interface LoggingHandle {
 }
 
 export function startLogging(opts: { dbName?: string; consoleLevel?: 'debug' | 'info' | 'warn' | 'error' } = {}): LoggingHandle {
-  const idb = new IdbLogSink(new LogDB(opts.dbName));
+  const idb = new IdbLogSink(new LogDB(opts.dbName), { accept: shouldPersist });
   const memory = new MemorySink();
   // Dev builds show everything in the console; production shows warnings and errors.
   const consoleLevel = opts.consoleLevel ?? (import.meta.env.DEV ? 'debug' : 'warn');

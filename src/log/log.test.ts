@@ -1,6 +1,7 @@
 import { configureLogging, getLogger, resetLogging, sanitize, toErrorInfo } from './logger';
 import { IdbLogSink, LogDB } from './idbSink';
 import { MemorySink } from './sinks';
+import { shouldPersist } from './setup';
 
 let dbCounter = 0;
 const freshDb = () => new LogDB(`logs-test-${++dbCounter}`);
@@ -99,5 +100,18 @@ describe('IdbLogSink', () => {
     await sink.flush();
     await sink.clear();
     expect(await sink.query()).toEqual([]);
+  });
+});
+
+describe('shouldPersist', () => {
+  const entry = (level: 'debug' | 'info', scope: 'http' | 'queue' | 'engine' | 'sync') =>
+    ({ at: 0, session: 's', level, scope, event: 'e', message: 'm' }) as const;
+
+  it('stores all info+ and only sync-related debug', () => {
+    expect(shouldPersist(entry('info', 'queue'))).toBe(true);
+    expect(shouldPersist(entry('debug', 'http'))).toBe(true);
+    expect(shouldPersist(entry('debug', 'sync'))).toBe(true);
+    expect(shouldPersist(entry('debug', 'queue'))).toBe(false);
+    expect(shouldPersist(entry('debug', 'engine'))).toBe(false);
   });
 });

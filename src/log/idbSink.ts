@@ -27,10 +27,11 @@ export class IdbLogSink implements LogSink {
 
   constructor(
     readonly db: LogDB,
-    private readonly opts: { flushMs?: number; cap?: number } = {},
+    private readonly opts: { flushMs?: number; cap?: number; accept?: (entry: LogEntry) => boolean } = {},
   ) {}
 
   write(entry: LogEntry): void {
+    if (this.opts.accept && !this.opts.accept(entry)) return;
     this.buffer.push(entry);
     // Errors flush at once: the tab may be about to crash or close.
     if (entry.level === 'error') {
