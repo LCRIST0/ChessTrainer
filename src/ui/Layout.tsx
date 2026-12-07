@@ -1,6 +1,22 @@
-import { NavLink, Outlet } from 'react-router-dom';
+import { useEffect, useRef } from 'react';
+import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { getLogger } from '@/log';
+
+const log = getLogger('ui');
+
+/** Logs each path once; the ref also absorbs StrictMode's double effect run. */
+function useRouteLogging() {
+  const { pathname } = useLocation();
+  const last = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (last.current === pathname) return;
+    last.current = pathname;
+    log.debug('ui.route', `Opened ${pathname}`, { path: pathname });
+  }, [pathname]);
+}
 
 export function Layout() {
+  useRouteLogging();
   return (
     <>
       <a className="skip-link" href="#main">
@@ -16,6 +32,10 @@ export function Layout() {
             ·
           </span>
           <NavLink to="/games">Games</NavLink>
+          <span aria-hidden="true" className="nav-sep">
+            ·
+          </span>
+          <NavLink to="/log">Log</NavLink>
         </nav>
       </header>
       <main id="main" className="app-main">

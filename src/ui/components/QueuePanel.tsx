@@ -2,6 +2,9 @@ import { useEffect, useState } from 'react';
 import type { Game } from '@/core/types';
 import { useServices } from '../services';
 import { useQueueProgress } from '../hooks/useQueueProgress';
+import { getLogger } from '@/log';
+
+const log = getLogger('ui');
 
 export function QueuePanel() {
   const { repo, queue } = useServices();
@@ -62,11 +65,24 @@ export function QueuePanel() {
               : 'Idle. Nothing waiting.'}
       </p>
       {progress.running ? (
-        <button type="button" onClick={() => queue.pause()}>
+        <button
+          type="button"
+          onClick={() => {
+            log.info('ui.queue_paused', 'Analysis paused', { pending: progress.pending });
+            queue.pause();
+          }}
+        >
           Pause
         </button>
       ) : (
-        <button type="button" onClick={() => queue.start()} disabled={progress.pending === 0}>
+        <button
+          type="button"
+          onClick={() => {
+            log.info('ui.queue_resumed', 'Analysis resumed', { pending: progress.pending });
+            queue.start();
+          }}
+          disabled={progress.pending === 0}
+        >
           Resume
         </button>
       )}

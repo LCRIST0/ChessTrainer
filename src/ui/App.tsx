@@ -5,6 +5,7 @@ import { Layout } from './Layout';
 import { ConnectScreen } from './screens/ConnectScreen';
 import { GamesScreen } from './screens/GamesScreen';
 import { ReviewScreen } from './screens/ReviewScreen';
+import { LogScreen } from './screens/LogScreen';
 import './styles.css';
 
 /** Route table without a router, so tests can wrap it in a MemoryRouter. */
@@ -15,6 +16,7 @@ export function AppRoutes() {
         <Route index element={<ConnectScreen />} />
         <Route path="games" element={<GamesScreen />} />
         <Route path="games/:id" element={<ReviewScreen />} />
+        <Route path="log" element={<LogScreen />} />
         <Route
           path="*"
           element={

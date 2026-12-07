@@ -1,6 +1,5 @@
 import { DAY_MS, WINDOW_CAP, WINDOW_DAYS } from '@/core/constants';
 import type {
-  LogReader,
   AnalysisQueue,
   AppServices,
   GameFilter,
@@ -13,7 +12,13 @@ import type {
 import type { Game, GameAnalysis, GameSummary, QueueEntry, Site, SyncState } from '@/core/types';
 import { GAME_FIXTURES, type GameFixture } from './fixtures';
 import { buildAnalysis, buildGame } from './buildFixtures';
-import { MemorySink, configureLogging, getLogger, sessionId } from '@/log';
+import { configureLogging, getLogger, sessionId } from '@/log';
+import { MockLogStore } from './mockLogs';
+import { buildDemoLog } from './logFixtures';
+
+const syncLog = getLogger('sync');
+const queueLog = getLogger('queue');
+const analyzerLog = getLogger('analyzer');
 
 export interface MockServicesOptions {
   /** Reference time for fixture dates. Defaults to Date.now(). */
@@ -24,6 +29,8 @@ export interface MockServicesOptions {
   syncStepMs?: number;
   /** Override the fixture set, e.g. [] for an empty archive. */
   fixtures?: readonly GameFixture[];
+  /** Seed the demo log with a sample session. Default true. */
+  seedLogs?: boolean;
 }
 
 export interface MockServices extends AppServices {
@@ -171,6 +178,7 @@ export function createMockServices(options: MockServicesOptions = {}): MockServi
     const analysis = buildAnalysis(game, f, Date.now(), true);
     repo.analyses.set(gameId, analysis);
     done += 1;
+    analyzerLog.info('analyzer.game_done', 'Game analyzed', { gameId, plies: game.sanMoves.length });
     for (const l of analyzedListeners) l(analysis);
     emit();
   };
@@ -182,6 +190,7 @@ export function createMockServices(options: MockServicesOptions = {}): MockServi
       const next = pendingIds[0];
       if (!next) {
         running = false;
+        queueLog.info('queue.drained', 'All queued games analyzed', { done, errors });
         emit();
         return;
       }
@@ -238,10 +247,13 @@ export function createMockServices(options: MockServicesOptions = {}): MockServi
 
   const sync = async (usernames: Usernames, onProgress?: (p: SyncProgress) => void): Promise<SyncResult> => {
     const result: SyncResult = { newGames: 0, errors: [] };
+    const finished = syncLog.time('sync.finished', 'Sync finished');
     const sites: [Site, string | undefined][] = [
       ['lichess', usernames.lichess?.trim()],
       ['chesscom', usernames.chesscom?.trim()],
     ];
+    const active = sites.filter(([, u]) => u).map(([site]) => site);
+    syncLog.info('sync.started', `Sync started for ${active.join(' and ') || 'no site'}`, { sites: active });
     await Promise.all(
       sites.map(async ([site, username]) => {
         if (!username) return;
@@ -249,6 +261,13 @@ export function createMockServices(options: MockServicesOptions = {}): MockServi
         if (username.toLowerCase().includes('unknown')) {
           await sleep(syncStepMs);
           const message = `User "${username}" was not found.`;
+          const err = Object.assign(new Error(message), { status: 404 });
+          getLogger(`import.${site}`).warn('http.response', `${site} answered 404: user not found`, {
+            site,
+            url: site === 'lichess' ? `https://lichess.org/api/user/${username}` : `https://api.chess.com/pub/player/${username}`,
+            status: 404,
+          });
+          syncLog.error('sync.site_failed', `${site}: sync failed`, { site, username }, err);
           result.errors.push({ site, message });
           onProgress?.({ site, imported: 0, done: true, error: message });
           return;
@@ -259,42 +278,21 @@ export function createMockServices(options: MockServicesOptions = {}): MockServi
           await sleep(syncStepMs);
         }
         await repo.setSyncState({ site, username, lastSyncAt: Date.now(), lastGameAt: now });
+        syncLog.info('sync.site_done', `${site}: ${total} games checked`, { site, checked: total });
         onProgress?.({ site, imported: total, done: true });
       }),
     );
+    finished({ newGames: result.newGames, errors: result.errors.length });
     const window = await repo.getAnalyzedWindow(now);
     await queue.enqueue(window.map((g) => g.id));
     queue.start();
     return result;
   };
 
-  // Minimal in-memory log reader; the demo keeps this session's entries only.
-  const memory = new MemorySink(2000);
-  configureLogging({ sinks: [memory] });
-  getLogger('app').info('app.start', 'Demo mode started with fixture data');
-  const logs: LogReader = {
-    sessionId: sessionId(),
-    async query(q = {}) {
-      const text = q.text?.trim().toLowerCase();
-      return memory
-        .snapshot()
-        .reverse()
-        .filter(
-          (e) =>
-            (!q.levels?.length || q.levels.includes(e.level)) &&
-            (!q.scopes?.length || q.scopes.includes(e.scope)) &&
-            (!text || `${e.event} ${e.message} ${JSON.stringify(e.data ?? {})}`.toLowerCase().includes(text)),
-        )
-        .slice(0, q.limit ?? 500);
-    },
-    subscribe: (listener) => memory.subscribe(listener),
-    async clear() {
-      memory.clear();
-    },
-    async exportJson() {
-      return JSON.stringify({ session: sessionId(), entries: memory.snapshot() }, null, 2);
-    },
-  };
+  const logs = new MockLogStore(sessionId());
+  if (options.seedLogs !== false) logs.seed(buildDemoLog(now, logs.sessionId));
+  configureLogging({ sinks: [logs] });
+  getLogger('app').info('app.demo_mode', 'Demo mode: fixture games and a sample log; nothing is fetched.');
 
   return {
     repo,

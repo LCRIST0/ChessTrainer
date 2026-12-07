@@ -49,6 +49,24 @@ describe('ConnectScreen', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('1 site failed.');
   });
 
+  it('links a failed site to its log and logs the click', async () => {
+    const services = fast();
+    renderApp(services);
+    fireEvent.change(screen.getByLabelText('Lichess username'), { target: { value: 'demo_player' } });
+    fireEvent.change(screen.getByLabelText('Chess.com username'), { target: { value: 'unknown_user' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sync games' }));
+
+    const link = await screen.findByRole('link', { name: 'See what happened' });
+    expect(link).toHaveAttribute('href', '/log?scope=import.chesscom&level=warn,error');
+    const [clicked] = await services.logs.query({ text: 'ui.sync_clicked' });
+    expect(clicked?.data).toEqual({ sites: ['lichess', 'chesscom'] });
+
+    fireEvent.click(link);
+    expect(await screen.findByRole('heading', { name: 'Activity log' })).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent('/log?scope=import.chesscom&level=warn,error');
+    expect(await screen.findByText('chesscom answered 404: user not found')).toBeInTheDocument();
+  });
+
   it('still syncs when localStorage throws', async () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
       throw new Error('denied');
@@ -66,7 +84,7 @@ describe('ConnectScreen', () => {
 });
 
 describe('QueuePanel', () => {
-  it('shows counts and toggles pause/resume', () => {
+  it('shows counts and toggles pause/resume', async () => {
     const services = createMockServices({ plyDelayMs: 60_000 });
     renderApp(services);
     const start = services.queue.progress();
@@ -80,6 +98,8 @@ describe('QueuePanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
     expect(services.queue.progress().running).toBe(false);
     expect(screen.getByRole('button', { name: 'Resume' })).toBeInTheDocument();
+    const ui = await services.logs.query({ scopes: ['ui'], text: 'ui.queue_' });
+    expect(ui.map((e) => e.event)).toEqual(['ui.queue_paused', 'ui.queue_resumed']);
   });
 
   it('shows the game being analyzed and its ply', async () => {
