@@ -1,6 +1,7 @@
 import { isAbortError } from '../abort';
 import { createBrowserEngine, ENGINE_IDS, pickThreadCount, StockfishEngine } from '../stockfishEngine';
 import { createEmitter, type UciTransport } from '../transport';
+import { captureLogs } from './logCapture';
 
 const WHITE_TO_MOVE = 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2';
 const BLACK_TO_MOVE = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
@@ -240,5 +241,98 @@ describe('browser engine selection helpers', () => {
       await engine.init();
       expect(posted).toContain('setoption name Threads value 4');
     });
+  });
+});
+
+describe('StockfishEngine logging', () => {
+  const logs = captureLogs();
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('logs engine.starting with the environment, then engine.ready with the init time', async () => {
+    vi.stubGlobal('crossOriginIsolated', true);
+    vi.stubGlobal('navigator', { hardwareConcurrency: 8 });
+    const engine = new StockfishEngine(new FakeTransport(), 'sf-test', { threads: 3, url: '/engine/sf.js' });
+    await engine.init();
+
+    expect(logs.one('engine.starting')).toMatchObject({
+      level: 'info',
+      scope: 'engine',
+      data: { id: 'sf-test', url: '/engine/sf.js', threads: 3, crossOriginIsolated: true, hardwareConcurrency: 8 },
+    });
+    const ready = logs.one('engine.ready');
+    expect(ready).toMatchObject({ level: 'info', data: { id: 'sf-test' } });
+    expect(typeof ready.data!.ms).toBe('number');
+    expect(logs.entries('engine.init_failed')).toEqual([]);
+  });
+
+  it('logs engine.init_failed with the step, time and error on timeout', async () => {
+    const t = new FakeTransport();
+    t.send = (cmd) => t.sent.push(cmd) && undefined;
+    const engine = new StockfishEngine(t, 'x', { initTimeoutMs: 10 });
+    await expect(engine.init()).rejects.toThrow();
+
+    const failed = logs.one('engine.init_failed');
+    expect(failed).toMatchObject({
+      level: 'error',
+      data: { id: 'x', step: 'uci', timeoutMs: 10 },
+      error: { message: 'Engine did not answer "uci" within 10 ms' },
+    });
+    expect(typeof failed.data!.ms).toBe('number');
+    expect(logs.entries('engine.ready')).toEqual([]);
+  });
+
+  it('reports a worker error during init once, as engine.init_failed', async () => {
+    const t = new FakeTransport();
+    t.send = (cmd) => t.sent.push(cmd) && undefined;
+    const engine = new StockfishEngine(t, 'x');
+    const p = engine.init();
+    t.fail(new Error('wasm failed'));
+    await expect(p).rejects.toThrow('wasm failed');
+
+    expect(logs.one('engine.init_failed')).toMatchObject({ error: { message: 'wasm failed' } });
+    expect(logs.entries('engine.worker_error')).toEqual([]);
+  });
+
+  it('logs engine.worker_error for failures after init, and rejects the running search', async () => {
+    const t = new FakeTransport();
+    const engine = new StockfishEngine(t, 'x');
+    await engine.init();
+    const search = engine.evaluate(WHITE_TO_MOVE, { depth: 10 });
+    await flush();
+    t.fail(new Error('out of memory'));
+    await expect(search).rejects.toThrow('out of memory');
+
+    expect(logs.one('engine.worker_error')).toMatchObject({
+      level: 'error',
+      data: { id: 'x', phase: 'ready' },
+      error: { message: 'out of memory' },
+    });
+  });
+
+  it('logs an aborted search at debug level only', async () => {
+    const t = new FakeTransport();
+    const engine = new StockfishEngine(t, 'x');
+    const controller = new AbortController();
+    const search = engine.evaluate(WHITE_TO_MOVE, { depth: 30, signal: controller.signal });
+    await flush();
+    t.emit('info depth 12 score cp 20 pv g1f3');
+    controller.abort();
+    t.emit('bestmove g1f3');
+    await expect(search).rejects.toSatisfy(isAbortError);
+
+    expect(logs.one('engine.search_aborted')).toMatchObject({ level: 'debug', data: { id: 'x', depth: 30, reachedDepth: 12 } });
+    expect(logs.entries().filter((e) => e.level === 'warn' || e.level === 'error')).toEqual([]);
+  });
+
+  it('reports a throwing output listener as engine.listener_error and keeps going', () => {
+    const emitter = createEmitter<string>();
+    const seen: string[] = [];
+    emitter.add(() => {
+      throw new Error('listener bug');
+    });
+    emitter.add((v) => seen.push(v));
+    emitter.emit('line');
+    expect(seen).toEqual(['line']);
+    expect(logs.one('engine.listener_error')).toMatchObject({ level: 'warn', error: { message: 'listener bug' } });
   });
 });

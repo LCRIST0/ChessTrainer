@@ -1,3 +1,7 @@
+import { getLogger } from '@/log';
+
+const log = getLogger('engine');
+
 /** Line-oriented UCI channel to an engine process (Web Worker in the app, Node in tests). */
 export interface UciTransport {
   send(cmd: string): void;
@@ -11,8 +15,11 @@ export interface UciTransport {
   terminate(): void;
 }
 
-/** Fans one source out to many listeners; listener errors must not break the channel. */
-export function createEmitter<T>() {
+/**
+ * Fans one source out to many listeners; listener errors must not break the channel.
+ * `onListenerError` lets each owner report those errors under its own scope.
+ */
+export function createEmitter<T>(onListenerError: (err: unknown) => void = reportEngineListenerError) {
   const listeners = new Set<(value: T) => void>();
   return {
     add(cb: (value: T) => void): () => void {
@@ -26,7 +33,7 @@ export function createEmitter<T>() {
         try {
           cb(value);
         } catch (err) {
-          console.error('engine listener failed', err);
+          onListenerError(err);
         }
       }
     },
@@ -34,6 +41,10 @@ export function createEmitter<T>() {
       listeners.clear();
     },
   };
+}
+
+function reportEngineListenerError(err: unknown): void {
+  log.warn('engine.listener_error', 'An engine output listener threw; the engine keeps running', undefined, err);
 }
 
 /** Splits a chunk of engine output into non-empty lines (workers may batch several). */
@@ -55,7 +66,12 @@ export function createWorkerTransport(url: string | URL): UciTransport {
     for (const line of splitLines(ev.data)) lines.emit(line);
   });
   worker.addEventListener('error', (ev: ErrorEvent) => {
-    errors.emit(new Error(`Engine worker failed: ${ev.message || 'unknown error'}`));
+    // Location matters for diagnosis: a 404 on the script and a WASM trap look alike otherwise.
+    const where = ev.filename ? ` (${ev.filename}${ev.lineno ? `:${ev.lineno}` : ''})` : '';
+    errors.emit(new Error(`Engine worker failed: ${ev.message || 'unknown error'}${where}`, { cause: ev.error }));
+  });
+  worker.addEventListener('messageerror', () => {
+    errors.emit(new Error('Engine worker sent a message that could not be read'));
   });
 
   return {

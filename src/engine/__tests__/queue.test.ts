@@ -3,6 +3,7 @@ import type { Game, GameAnalysis } from '@/core/types';
 import { abortError } from '../abort';
 import { MemoryQueueStore } from '../memoryQueueStore';
 import { PersistentAnalysisQueue } from '../queue';
+import { captureLogs } from './logCapture';
 
 const game = (id: string) => ({ id, sanMoves: ['e4'] }) as unknown as Game;
 
@@ -221,7 +222,6 @@ describe('PersistentAnalysisQueue', () => {
 
   it('isolates listener errors and supports unsubscribe', async () => {
     const { queue } = setup();
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const calls: string[] = [];
     queue.onGameAnalyzed(() => {
       throw new Error('listener bug');
@@ -235,6 +235,79 @@ describe('PersistentAnalysisQueue', () => {
     await drained(queue);
     expect(calls).toEqual(['g1']);
     expect(queue.progress().done).toBe(2);
-    errorSpy.mockRestore();
+  });
+});
+
+describe('PersistentAnalysisQueue logging', () => {
+  const logs = captureLogs();
+
+  it('logs enqueued with added, skipped and pending counts', async () => {
+    const { queue } = setup();
+    await queue.enqueue(['g1', 'g2', 'g1']);
+    await queue.enqueue(['g2', 'g3']);
+    expect(logs.entries('queue.enqueued').map((e) => e.data)).toEqual([
+      { added: 2, skipped: 1, pending: 2 },
+      { added: 1, skipped: 1, pending: 3 },
+    ]);
+  });
+
+  it('logs started, game_started, game_done and drained for a clean run', async () => {
+    const { queue } = setup();
+    await queue.enqueue(['g1', 'g2']);
+    queue.start();
+    await drained(queue);
+
+    expect(logs.one('queue.started')).toMatchObject({ level: 'info', data: { pending: 2 } });
+    expect(logs.entries('queue.game_started').map((e) => [e.level, e.data!.gameId])).toEqual([
+      ['debug', 'g1'],
+      ['debug', 'g2'],
+    ]);
+    const done = logs.entries('queue.game_done');
+    expect(done.map((e) => e.data!.gameId)).toEqual(['g1', 'g2']);
+    for (const e of done) expect(typeof e.data!.ms).toBe('number');
+    const drainedLog = logs.one('queue.drained');
+    expect(drainedLog).toMatchObject({ level: 'info', data: { done: 2, errors: 0 } });
+    expect(typeof drainedLog.data!.ms).toBe('number');
+  });
+
+  it('logs game_failed with the game id and error, and counts it in drained', async () => {
+    const { queue, analyzer } = setup();
+    analyzer.failFor.add('bad');
+    await queue.enqueue(['bad', 'missing-1', 'ok']);
+    queue.start();
+    await drained(queue);
+
+    const failed = logs.entries('queue.game_failed');
+    expect(failed.map((e) => [e.level, e.data!.gameId, e.error!.message])).toEqual([
+      ['error', 'bad', 'boom bad'],
+      ['error', 'missing-1', 'Game missing-1 not found'],
+    ]);
+    expect(failed[0]!.message).toBe('Game bad could not be analyzed: boom bad');
+    expect(logs.one('queue.drained')).toMatchObject({ data: { done: 1, errors: 2 } });
+  });
+
+  it('logs paused with the game being analyzed, and no failure for the aborted game', async () => {
+    const { queue, analyzer } = setup();
+    analyzer.auto = false;
+    await queue.enqueue(['g1']);
+    queue.start();
+    await until(() => analyzer.started.length === 1);
+    queue.pause();
+    await until(() => !queue.progress().running);
+
+    expect(logs.one('queue.paused')).toMatchObject({ level: 'info', data: { currentGameId: 'g1' } });
+    expect(logs.entries('queue.game_failed')).toEqual([]);
+    expect(logs.entries('queue.drained')).toEqual([]);
+  });
+
+  it('logs listener_error when a listener throws', async () => {
+    const { queue } = setup();
+    queue.onGameAnalyzed(() => {
+      throw new Error('listener bug');
+    });
+    await queue.enqueue(['g1']);
+    queue.start();
+    await drained(queue);
+    expect(logs.one('queue.listener_error')).toMatchObject({ level: 'warn', error: { message: 'listener bug' } });
   });
 });

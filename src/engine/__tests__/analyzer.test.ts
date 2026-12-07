@@ -2,9 +2,10 @@ import { DEEP_DEPTH, SHALLOW_DEPTH } from '@/core/constants';
 import type { Engine, EvaluateOptions, PhaseClassifier } from '@/core/contracts';
 import type { Game, PositionEval } from '@/core/types';
 import { abortError, isAbortError } from '../abort';
-import { GameAnalyzer, replayGame, summarize } from '../analyzer';
+import { GameAnalyzer, ReplayError, replayGame, summarize } from '../analyzer';
 import { moveAccuracy } from '../accuracy';
 import { classifyPhase } from '../phase';
+import { captureLogs } from './logCapture';
 
 /** Scholar's mate: 1.e4 e5 2.Bc4 Nc6 3.Qh5 Nf6?? 4.Qxf7#. */
 const SCHOLAR = ['e4', 'e5', 'Bc4', 'Nc6', 'Qh5', 'Nf6', 'Qxf7#'];
@@ -95,8 +96,41 @@ describe('replayGame', () => {
     expect(r.terminal.get(1)).toMatchObject({ cp: 0, depth: 0 });
   });
 
-  it('reports illegal moves with their ply', () => {
-    expect(() => replayGame({ pgn: '', sanMoves: ['e4', 'e4'] })).toThrow('Illegal move "e4" at ply 2');
+  it('reports illegal moves as a player would write them, with the game id', () => {
+    expect(() => replayGame({ id: 'lichess:abc', pgn: '', sanMoves: ['e4', 'e4'] })).toThrow(
+      'Illegal move 1... e4 in game lichess:abc',
+    );
+    expect(() => replayGame({ pgn: '', sanMoves: ['e4', 'e5', 'Ke3'] })).toThrow(/^Illegal move 2\. Ke3$/);
+  });
+
+  it('carries the ply and the position before the illegal move', () => {
+    const err = (() => {
+      try {
+        replayGame({ pgn: '', sanMoves: ['e4', 'e5', 'Ke3'] });
+      } catch (e) {
+        return e;
+      }
+    })();
+    expect(err).toBeInstanceOf(ReplayError);
+    expect(err).toMatchObject({ name: 'ReplayError', ply: 3, fen: fens[2] });
+  });
+
+  it('rejects Chess960 from the Variant tag', () => {
+    const pgn = '[Variant "Chess960"]\n[FEN "bqnb1rkr/pp3ppp/3ppn2/2p5/5P2/P2P4/NPP1P1PP/BQ1BNRKR w HFhf - 2 9"]\n\n*';
+    expect(() => replayGame({ id: 'lichess:960', pgn, sanMoves: [] })).toThrow(
+      'Chess960 games are not supported in game lichess:960',
+    );
+  });
+
+  it('flags a rejected castle as a likely Chess960 game', () => {
+    expect(() => replayGame({ id: 'chesscom:1', pgn: '', sanMoves: ['O-O'] })).toThrow(
+      /^Illegal castling 1\. O-O in game chesscom:1; .*Chess960 games are not supported$/,
+    );
+  });
+
+  it('rejects other variants by name', () => {
+    expect(() => replayGame({ pgn: '[Variant "Atomic"]\n\n*', sanMoves: [] })).toThrow('Atomic games are not supported');
+    expect(() => replayGame({ pgn: '[Variant "Standard"]\n\n*', sanMoves: ['e4'] })).not.toThrow();
   });
 });
 
@@ -214,5 +248,75 @@ describe('GameAnalyzer', () => {
     const analysis = await new GameAnalyzer(engine).analyzeGame(makeGame({ sanMoves: [] }));
     expect(analysis.moves).toEqual([]);
     expect(engine.calls).toEqual([{ index: 0, depth: SHALLOW_DEPTH }]);
+  });
+});
+
+describe('GameAnalyzer logging', () => {
+  const logs = captureLogs();
+
+  it('logs game_started and game_done with timing and result fields', async () => {
+    const engine = new ScriptedEngine(fens, SHALLOW, DEEP);
+    const analysis = await new GameAnalyzer(engine).analyzeGame(makeGame());
+
+    expect(logs.one('analyzer.game_started')).toMatchObject({
+      level: 'debug',
+      scope: 'analyzer',
+      data: { gameId: 'lichess:abc', plies: 7 },
+    });
+    const done = logs.one('analyzer.game_done');
+    expect(done).toMatchObject({
+      level: 'info',
+      scope: 'analyzer',
+      data: {
+        gameId: 'lichess:abc',
+        engine: 'scripted',
+        plies: 7,
+        positions: 8,
+        searches: 11,
+        deepRechecks: 4,
+        mistakes: 0,
+        blunders: 1,
+        accuracy: Math.round(analysis.summary.accuracy * 10) / 10,
+      },
+    });
+    for (const key of ['shallowMs', 'deepMs', 'ms', 'msPerPosition']) {
+      expect(typeof done.data![key], key).toBe('number');
+    }
+    expect(done.message).toMatch(/^Analyzed game lichess:abc: 7 moves in \d+\.\d s$/);
+    expect(logs.entries('analyzer.game_failed')).toEqual([]);
+  });
+
+  it('logs game_failed with a readable message, the ply and the position for an illegal move', async () => {
+    const game = makeGame({ sanMoves: ['e4', 'e5', 'Ke3'] });
+    const engine = new ScriptedEngine(fens, SHALLOW);
+    await expect(new GameAnalyzer(engine).analyzeGame(game)).rejects.toThrow('Illegal move 2. Ke3 in game lichess:abc');
+
+    const failed = logs.one('analyzer.game_failed');
+    expect(failed).toMatchObject({
+      level: 'error',
+      message: 'Could not analyze game lichess:abc: Illegal move 2. Ke3 in game lichess:abc',
+      data: { gameId: 'lichess:abc', ply: 3, fen: fens[2] },
+      error: { name: 'ReplayError', message: 'Illegal move 2. Ke3 in game lichess:abc' },
+    });
+    expect(engine.calls).toEqual([]);
+  });
+
+  it('logs the position the engine failed on', async () => {
+    const shallow = { ...SHALLOW };
+    delete shallow[4];
+    const engine = new ScriptedEngine(fens, shallow);
+    await expect(new GameAnalyzer(engine).analyzeGame(makeGame())).rejects.toThrow('no script for 4');
+    expect(logs.one('analyzer.game_failed')).toMatchObject({
+      data: { gameId: 'lichess:abc', ply: 4, fen: fens[4] },
+      error: { message: expect.stringContaining('no script for 4') },
+    });
+  });
+
+  it('treats an abort as a stop, not a failure', async () => {
+    const controller = new AbortController();
+    const engine = new ScriptedEngine(fens, SHALLOW, DEEP, (n) => n === 2 && controller.abort());
+    await expect(new GameAnalyzer(engine).analyzeGame(makeGame(), { signal: controller.signal })).rejects.toSatisfy(isAbortError);
+    expect(logs.entries('analyzer.game_failed')).toEqual([]);
+    expect(logs.one('analyzer.game_aborted')).toMatchObject({ level: 'debug', data: { gameId: 'lichess:abc' } });
   });
 });
