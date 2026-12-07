@@ -1,0 +1,106 @@
+import Dexie, { type Collection } from 'dexie';
+import { DAY_MS, WINDOW_CAP, WINDOW_DAYS } from '@/core/constants';
+import type { GameFilter, GameRepository } from '@/core/contracts';
+import type { Game, GameAnalysis, GameSummary, Site, SyncState } from '@/core/types';
+import type { ChessTrainerDB } from './db';
+
+export class DexieGameRepository implements GameRepository {
+  constructor(private readonly db: ChessTrainerDB) {}
+
+  async upsertGames(games: Game[]): Promise<number> {
+    if (games.length === 0) return 0;
+    return this.db.transaction('rw', this.db.games, async () => {
+      const existing = await this.db.games.bulkGet(games.map((g) => g.id));
+      // Count distinct new ids so a batch with duplicates is not over-counted.
+      const fresh = new Set(games.filter((_, i) => existing[i] === undefined).map((g) => g.id));
+      await this.db.games.bulkPut(games);
+      return fresh.size;
+    });
+  }
+
+  getGame(id: string): Promise<Game | undefined> {
+    return this.db.games.get(id);
+  }
+
+  listGames(filter: GameFilter = {}): Promise<Game[]> {
+    return this.query(filter).toArray();
+  }
+
+  countGames(filter: GameFilter = {}): Promise<number> {
+    return this.query(filter).count();
+  }
+
+  getAnalyzedWindow(now: number = Date.now()): Promise<Game[]> {
+    return this.db.games
+      .where('playedAt')
+      .aboveOrEqual(windowStart(now))
+      .reverse()
+      .limit(WINDOW_CAP)
+      .toArray();
+  }
+
+  async saveAnalysis(analysis: GameAnalysis): Promise<void> {
+    await this.db.analyses.put(analysis);
+  }
+
+  getAnalysis(gameId: string): Promise<GameAnalysis | undefined> {
+    return this.db.analyses.get(gameId);
+  }
+
+  async listSummaries(gameIds?: string[]): Promise<GameSummary[]> {
+    const rows = gameIds
+      ? await this.db.analyses.bulkGet(gameIds)
+      : await this.db.analyses.toArray();
+    return rows.filter((a): a is GameAnalysis => a !== undefined).map((a) => a.summary);
+  }
+
+  async pruneOutsideWindow(now: number = Date.now()): Promise<number> {
+    return this.db.transaction('rw', this.db.games, this.db.analyses, async () => {
+      const inWindow = new Set(
+        await this.db.games
+          .where('playedAt')
+          .aboveOrEqual(windowStart(now))
+          .reverse()
+          .limit(WINDOW_CAP)
+          .primaryKeys(),
+      );
+      const stale = await this.db.analyses
+        .filter((a) => a.moves !== undefined && !inWindow.has(a.gameId))
+        .toArray();
+      if (stale.length === 0) return 0;
+      await this.db.analyses.bulkPut(stale.map(({ moves: _moves, ...rest }) => rest));
+      return stale.length;
+    });
+  }
+
+  getSyncState(site: Site, username: string): Promise<SyncState | undefined> {
+    return this.db.sync.get([site, username]);
+  }
+
+  async setSyncState(state: SyncState): Promise<void> {
+    await this.db.sync.put(state);
+  }
+
+  /** Newest first; picks the narrowest index for the filter. */
+  private query(filter: GameFilter): Collection<Game, string> {
+    const { site, timeClass, since, limit } = filter;
+    let col: Collection<Game, string>;
+    if (site) {
+      col = this.db.games
+        .where('[site+playedAt]')
+        .between([site, since ?? Dexie.minKey], [site, Dexie.maxKey], true, true)
+        .reverse();
+    } else if (since !== undefined) {
+      col = this.db.games.where('playedAt').aboveOrEqual(since).reverse();
+    } else {
+      col = this.db.games.orderBy('playedAt').reverse();
+    }
+    if (timeClass) col = col.filter((g) => g.timeClass === timeClass);
+    if (limit !== undefined) col = col.limit(limit);
+    return col;
+  }
+}
+
+function windowStart(now: number): number {
+  return now - WINDOW_DAYS * DAY_MS;
+}

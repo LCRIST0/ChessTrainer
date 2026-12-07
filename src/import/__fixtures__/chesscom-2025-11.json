@@ -1,0 +1,41 @@
+{
+  "games": [
+    {
+      "url": "https://www.chess.com/game/live/222222",
+      "pgn": "[Event \"Live Chess\"]\n[Site \"Chess.com\"]\n[Date \"2025.11.04\"]\n[White \"TestUser\"]\n[Black \"Opp\"]\n[Result \"1-0\"]\n[TimeControl \"180+2\"]\n\n1. e4 {[%clk 0:02:59.9]} 1... e5 {[%clk 0:02:58.1]} 2. Nf3 {[%clk 0:02:57]} 2... Nc6 {[%clk 0:02:55.5]} 3. Bb5 {[%clk 0:02:54.2]} 3... a6 {[%clk 0:02:50]} 1-0\n",
+      "time_control": "180+2",
+      "end_time": 1762300000,
+      "rated": true,
+      "time_class": "blitz",
+      "rules": "chess",
+      "uuid": "uuid-a",
+      "initial_setup": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "white": { "rating": 1205, "result": "win", "username": "TestUser" },
+      "black": { "rating": 1190, "result": "resigned", "username": "Opp" }
+    },
+    {
+      "url": "https://www.chess.com/game/live/333333",
+      "pgn": "[Event \"Live Chess\"]\n[White \"Bully\"]\n[Black \"testuser\"]\n[Result \"1-0\"]\n\n1. d4 {[%clk 0:00:59.8]} 1... Nf6 {[%clk 0:00:59.1]} 2. c4 {[%clk 0:00:58.4]} 1-0\n",
+      "time_control": "60",
+      "end_time": 1763000000,
+      "rated": true,
+      "time_class": "bullet",
+      "rules": "chess",
+      "uuid": "uuid-b",
+      "white": { "rating": 1400, "result": "win", "username": "Bully" },
+      "black": { "rating": 1180, "result": "timeout", "username": "testuser" }
+    },
+    {
+      "url": "https://www.chess.com/game/live/444444",
+      "pgn": "[Event \"Live Chess 960\"]\n[White \"TestUser\"]\n[Black \"Rando\"]\n[Result \"1-0\"]\n\n1. e4 e5 1-0\n",
+      "time_control": "180",
+      "end_time": 1763100000,
+      "rated": true,
+      "time_class": "blitz",
+      "rules": "chess960",
+      "uuid": "uuid-c",
+      "white": { "rating": 1500, "result": "win", "username": "TestUser" },
+      "black": { "rating": 1500, "result": "checkmated", "username": "Rando" }
+    }
+  ]
+}
