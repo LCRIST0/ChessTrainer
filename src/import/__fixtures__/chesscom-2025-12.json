@@ -1,0 +1,40 @@
+{
+  "games": [
+    {
+      "url": "https://www.chess.com/game/daily/987654",
+      "pgn": "[Event \"Let's Play!\"]\n[White \"Pen Pal\"]\n[Black \"TestUser\"]\n[Result \"1/2-1/2\"]\n\n1. Nf3 Nf6 2. Ng1 Ng8 3. Nf3 Nf6 4. Ng1 Ng8 1/2-1/2\n",
+      "time_control": "1/86400",
+      "end_time": 1764720000,
+      "rated": false,
+      "time_class": "daily",
+      "rules": "chess",
+      "white": { "rating": 1300, "result": "repetition", "username": "Pen Pal" },
+      "black": { "rating": 1250, "result": "repetition", "username": "TestUser" }
+    },
+    {
+      "url": "https://www.chess.com/game/live/555555",
+      "pgn": "[Event \"Live Chess\"]\n[White \"TestUser\"]\n[Black \"Clocky\"]\n[Result \"1/2-1/2\"]\n\n1. e4 {[%clk 0:09:59]} 1... e5 {[%clk 0:09:58]} 1/2-1/2\n",
+      "time_control": "600",
+      "end_time": 1765152000,
+      "rated": true,
+      "time_class": "rapid",
+      "rules": "chess",
+      "uuid": "uuid-e",
+      "white": { "rating": 1210, "result": "timevsinsufficient", "username": "TestUser" },
+      "black": { "rating": 1215, "result": "timeout", "username": "Clocky" }
+    },
+    {
+      "url": "https://www.chess.com/game/live/666666",
+      "pgn": "[Event \"Live Chess\"]\n[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/8/4P3/4K3 w - - 0 1\"]\n[White \"TestUser\"]\n[Black \"Puzzler\"]\n[Result \"1-0\"]\n\n1. e4 1-0\n",
+      "time_control": "600",
+      "end_time": 1765152100,
+      "rated": false,
+      "time_class": "rapid",
+      "rules": "chess",
+      "uuid": "uuid-f",
+      "initial_setup": "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1",
+      "white": { "rating": 1210, "result": "win", "username": "TestUser" },
+      "black": { "rating": 1215, "result": "resigned", "username": "Puzzler" }
+    }
+  ]
+}

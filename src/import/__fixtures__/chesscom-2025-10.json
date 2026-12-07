@@ -1,0 +1,18 @@
+{
+  "games": [
+    {
+      "url": "https://www.chess.com/game/live/111111",
+      "pgn": "[Event \"Live Chess\"]\n[Site \"Chess.com\"]\n[White \"TestUser\"]\n[Black \"OldFoe\"]\n[Result \"0-1\"]\n\n1. e4 {[%clk 0:09:59.5]} 1... c5 {[%clk 0:09:58]} 0-1\n",
+      "time_control": "600",
+      "end_time": 1760486400,
+      "rated": true,
+      "time_class": "rapid",
+      "rules": "chess",
+      "uuid": "uuid-g",
+      "initial_setup": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "fen": "rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq -",
+      "white": { "rating": 1200, "result": "resigned", "@id": "https://api.chess.com/pub/player/testuser", "username": "TestUser", "uuid": "u1" },
+      "black": { "rating": 1210, "result": "win", "@id": "https://api.chess.com/pub/player/oldfoe", "username": "OldFoe", "uuid": "u2" }
+    }
+  ]
+}
