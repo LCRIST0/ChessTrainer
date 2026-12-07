@@ -10,9 +10,12 @@ import { createDatabase } from '@/storage/db';
 import { DexieGameRepository } from '@/storage/gameRepository';
 import { DexieQueueStore } from '@/storage/queueStore';
 import { GameAnalyzer, PersistentAnalysisQueue, classifyPhase, createBrowserEngine } from '@/engine';
+import { getLogger, startLogging } from '@/log';
 import { createAppServices } from './appServices';
 
 export function createBrowserServices(): AppServices {
+  // Logging first, so everything below can be traced.
+  const logging = startLogging();
   const db = createDatabase();
   const repo = new DexieGameRepository(db);
 
@@ -29,7 +32,7 @@ export function createBrowserServices(): AppServices {
   let openings: Promise<OpeningLookup | undefined> | undefined;
   const getOpenings = () => {
     openings ??= loadDefaultOpeningLookup().catch((err: unknown) => {
-      console.error('Opening names unavailable', err);
+      getLogger('openings').error('openings.load_failed', 'Opening names unavailable', undefined, err);
       openings = undefined; // retry on the next sync
       return undefined;
     });
@@ -39,6 +42,7 @@ export function createBrowserServices(): AppServices {
   const services = createAppServices({
     repo,
     queue,
+    logs: logging.reader,
     sources: { lichess: new LichessSource(), chesscom: new ChessComSource() },
     syncSite: async (args) => syncSite({ ...args, openings: await getOpenings() }),
   });

@@ -6,11 +6,15 @@ import type {
   AppServices,
   GameRepository,
   GameSource,
+  LogReader,
   SyncProgress,
   SyncResult,
   Usernames,
 } from '@/core/contracts';
 import type { Site } from '@/core/types';
+import { getLogger } from '@/log';
+
+const log = getLogger('sync');
 
 export interface SiteSyncArgs {
   source: GameSource;
@@ -23,6 +27,7 @@ export interface SiteSyncArgs {
 export interface AppDeps {
   repo: GameRepository;
   queue: AnalysisQueue;
+  logs: LogReader;
   sources: Partial<Record<Site, GameSource>>;
   syncSite: (args: SiteSyncArgs) => Promise<{ site: Site; newGames: number }>;
   now?: () => number;
@@ -56,6 +61,10 @@ export function createAppServices(deps: AppDeps): AppServices {
       const source = deps.sources[site];
       return username && source ? [{ site, username, source }] : [];
     });
+    const done = log.time('sync.finished', 'Sync finished');
+    log.info('sync.started', `Sync started for ${jobs.map((j) => j.site).join(' and ') || 'no site'}`, {
+      sites: jobs.map((j) => ({ site: j.site, username: j.username })),
+    });
 
     // Sites are independent hosts, so they sync in parallel; one failing site
     // must not block the other.
@@ -71,22 +80,25 @@ export function createAppServices(deps: AppDeps): AppServices {
       const site = jobs[i]!.site;
       if (outcome.status === 'fulfilled') {
         newGames += outcome.value.newGames;
+        log.info('sync.site_done', `${site}: ${outcome.value.newGames} new games`, { site, newGames: outcome.value.newGames });
       } else {
         const message = outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason);
+        log.error('sync.site_failed', `${site}: sync failed`, { site, username: jobs[i]!.username }, outcome.reason);
         errors.push({ site, message });
         onProgress?.({ site, imported: 0, done: true, error: message });
       }
     });
 
-    await deps.repo.pruneOutsideWindow(now());
+    const pruned = await deps.repo.pruneOutsideWindow(now());
     const pending = await idsNeedingAnalysis();
     if (pending.length > 0) {
       await deps.queue.enqueue(pending);
       deps.queue.start();
     }
+    done({ newGames, errors: errors.length, pruned, enqueued: pending.length });
 
     return { newGames, errors };
   }
 
-  return { repo: deps.repo, queue: deps.queue, sync };
+  return { repo: deps.repo, queue: deps.queue, logs: deps.logs, sync };
 }

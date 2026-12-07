@@ -1,5 +1,6 @@
 import { DAY_MS, WINDOW_CAP, WINDOW_DAYS } from '@/core/constants';
 import type {
+  LogReader,
   AnalysisQueue,
   AppServices,
   GameFilter,
@@ -12,6 +13,7 @@ import type {
 import type { Game, GameAnalysis, GameSummary, QueueEntry, Site, SyncState } from '@/core/types';
 import { GAME_FIXTURES, type GameFixture } from './fixtures';
 import { buildAnalysis, buildGame } from './buildFixtures';
+import { MemorySink, configureLogging, getLogger, sessionId } from '@/log';
 
 export interface MockServicesOptions {
   /** Reference time for fixture dates. Defaults to Date.now(). */
@@ -266,9 +268,38 @@ export function createMockServices(options: MockServicesOptions = {}): MockServi
     return result;
   };
 
+  // Minimal in-memory log reader; the demo keeps this session's entries only.
+  const memory = new MemorySink(2000);
+  configureLogging({ sinks: [memory] });
+  getLogger('app').info('app.start', 'Demo mode started with fixture data');
+  const logs: LogReader = {
+    sessionId: sessionId(),
+    async query(q = {}) {
+      const text = q.text?.trim().toLowerCase();
+      return memory
+        .snapshot()
+        .reverse()
+        .filter(
+          (e) =>
+            (!q.levels?.length || q.levels.includes(e.level)) &&
+            (!q.scopes?.length || q.scopes.includes(e.scope)) &&
+            (!text || `${e.event} ${e.message} ${JSON.stringify(e.data ?? {})}`.toLowerCase().includes(text)),
+        )
+        .slice(0, q.limit ?? 500);
+    },
+    subscribe: (listener) => memory.subscribe(listener),
+    async clear() {
+      memory.clear();
+    },
+    async exportJson() {
+      return JSON.stringify({ session: sessionId(), entries: memory.snapshot() }, null, 2);
+    },
+  };
+
   return {
     repo,
     queue,
+    logs,
     sync,
     completeAnalysis: finish,
   };

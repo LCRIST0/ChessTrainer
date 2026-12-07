@@ -2,6 +2,9 @@
 // others through these interfaces only. Owned by the lead.
 
 import type {
+  LogEntry,
+  LogLevel,
+  LogScope,
   Game,
   GameAnalysis,
   GamePhase,
@@ -148,9 +151,36 @@ export interface SyncResult {
   errors: { site: Site; message: string }[];
 }
 
+// ---------- Logging (lead implements; Agent C reads) ----------
+
+export interface LogQuery {
+  levels?: LogLevel[];
+  scopes?: LogScope[];
+  /** Case-insensitive match on event, message and serialized data. */
+  text?: string;
+  /** Only this page load's entries. */
+  session?: string;
+  since?: number;
+  /** Default 500. */
+  limit?: number;
+}
+
+export interface LogReader {
+  /** Id of the current page load. */
+  readonly sessionId: string;
+  /** Newest first, from persistent storage (survives reloads). */
+  query(q?: LogQuery): Promise<LogEntry[]>;
+  /** Live entries as they are written. Returns an unsubscribe function. */
+  subscribe(listener: (entry: LogEntry) => void): () => void;
+  clear(): Promise<void>;
+  /** Pretty JSON with an environment header, ready to download or paste into a bug report. */
+  exportJson(q?: LogQuery): Promise<string>;
+}
+
 export interface AppServices {
   repo: GameRepository;
   queue: AnalysisQueue;
+  logs: LogReader;
   /** Imports new games from every site with a username, then enqueues the analyzed window. */
   sync(usernames: Usernames, onProgress?: (p: SyncProgress) => void): Promise<SyncResult>;
 }

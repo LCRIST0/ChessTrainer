@@ -110,3 +110,48 @@ export interface SyncState {
   lastGameAt?: number;
   lastSyncAt?: number;
 }
+
+// ---------- Logging ----------
+
+export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
+
+/** One scope per module area, so the log can be filtered by where things happened. */
+export type LogScope =
+  | 'app'
+  | 'sync'
+  | 'http'
+  | 'import.lichess'
+  | 'import.chesscom'
+  | 'openings'
+  | 'storage'
+  | 'engine'
+  | 'analyzer'
+  | 'queue'
+  | 'ui';
+
+export interface LogErrorInfo {
+  name: string;
+  message: string;
+  stack?: string;
+  /** HTTP status when the error came from a response. */
+  status?: number;
+  cause?: LogErrorInfo;
+}
+
+export interface LogEntry {
+  /** Persistent auto-increment id; absent until stored. */
+  id?: number;
+  /** Epoch ms. */
+  at: number;
+  /** One id per page load, to group a run's entries. */
+  session: string;
+  level: LogLevel;
+  scope: LogScope;
+  /** Stable machine-readable name, dot-separated: "http.response", "queue.game_done". */
+  event: string;
+  /** One readable sentence. */
+  message: string;
+  /** Small JSON-safe details: ids, counts, durations (ms), URLs, statuses. */
+  data?: Record<string, unknown>;
+  error?: LogErrorInfo;
+}

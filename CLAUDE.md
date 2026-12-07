@@ -16,13 +16,32 @@ for the board — do NOT add chessground (GPL). Vitest + Testing Library + fake-
   - `src/import/`, `src/storage/` → Agent A
   - `src/engine/` → Agent B
   - `src/ui/` → Agent C
-  - `src/app/` (wiring) → lead
+  - `src/app/` (wiring), `src/log/` (logging) → lead
 - Code against the interfaces in `src/core/contracts.ts`, never against another
   module's internals.
 - Never use evaluations computed by Lichess. All evaluation runs locally.
 - No network calls in tests. Use fixtures in `<module>/__fixtures__/`.
 - No new runtime dependency without stating why in your report.
 - Every module ships tests. `npm run typecheck` and `npm test` must pass.
+
+## Logging (required)
+Every module logs through `getLogger(scope)` from `@/log` (any module may import it,
+the UI included). Never call `console.*` directly. Scopes: see `LogScope` in
+`src/core/types.ts`.
+
+- **event**: stable, dot-separated, snake_case: `http.response`, `queue.game_done`.
+- **message**: one readable sentence a user could understand.
+- **data**: small JSON-safe facts: ids, counts, `ms` durations, URLs, HTTP status,
+  attempt numbers. Never whole games, PGNs or eval arrays.
+- **Levels**:
+  - `debug`: per-step detail (each request, each ply batch)
+  - `info`: milestones (sync started/finished, game analyzed, engine ready)
+  - `warn`: recovered problems (retry, skipped game, fallback)
+  - `error`: a failure the user sees or a lost result. Pass the caught error as the
+    4th argument so name, message, stack, status and cause are kept.
+- Use `log.time(event, message, data)` for anything with a duration.
+- In tests, attach a `MemorySink` with `configureLogging` and call `resetLogging()`
+  in `afterEach` to assert on important log events.
 
 ## Style
 - Named exports, no default exports (except where a library requires one).
