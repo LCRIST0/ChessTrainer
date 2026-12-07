@@ -75,17 +75,26 @@ describe('DexieGameRepository: analyzed window', () => {
     expect(await repo.getAnalyzedWindow(NOW)).toHaveLength(12);
   });
 
-  it('skips games against opponents below half the rating and unrated ones before applying the cap', async () => {
-    const strong = Array.from({ length: WINDOW_CAP }, (_, i) =>
-      makeGame({ playedAt: NOW - (i + 10) * 60_000, opponentRating: 300 }),
+  it('applies the rating rules before the cap: own-rating floor per pool, 600-point gap, unrated', async () => {
+    // Current Chess.com rapid rating is 500 (the newest game of that pool).
+    const latest = makeGame({ site: 'chesscom', timeClass: 'rapid', playedAt: NOW - 1000, playerRating: 500, opponentRating: 510 });
+    const fill = Array.from({ length: WINDOW_CAP }, (_, i) =>
+      makeGame({ site: 'chesscom', timeClass: 'rapid', playedAt: NOW - (i + 100) * 60_000, playerRating: 300, opponentRating: 320 }),
     );
-    const weak = makeGame({ playedAt: NOW - 1000, opponentRating: 249 });
-    const unrated = makeGame({ playedAt: NOW - 2000, opponentRating: undefined });
-    await repo.upsertGames([weak, unrated, ...strong]);
-    const window = await repo.getAnalyzedWindow(NOW);
-    expect(window).toHaveLength(WINDOW_CAP);
-    expect(window.map((g) => g.id)).not.toContain(weak.id);
-    expect(window.map((g) => g.id)).not.toContain(unrated.id);
+    const belowOwnLevel = makeGame({ site: 'chesscom', timeClass: 'rapid', playedAt: NOW - 2000, playerRating: 240, opponentRating: 250 });
+    const gap = makeGame({ site: 'chesscom', timeClass: 'rapid', playedAt: NOW - 3000, playerRating: 500, opponentRating: 1150 });
+    const unrated = makeGame({ site: 'chesscom', timeClass: 'rapid', playedAt: NOW - 4000, opponentRating: undefined });
+    // Another pool: a low blitz rating is judged against blitz, not rapid.
+    const blitz = makeGame({ site: 'chesscom', timeClass: 'blitz', playedAt: NOW - 5000, playerRating: 200, opponentRating: 210 });
+    await repo.upsertGames([latest, belowOwnLevel, gap, unrated, blitz, ...fill]);
+
+    expect((await repo.currentRatings()).get('chesscom:rapid')).toBe(500);
+    const ids = (await repo.getAnalyzedWindow(NOW)).map((g) => g.id);
+    expect(ids).toHaveLength(WINDOW_CAP);
+    expect(ids.slice(0, 2)).toEqual([latest.id, blitz.id]);
+    expect(ids).not.toContain(belowOwnLevel.id);
+    expect(ids).not.toContain(gap.id);
+    expect(ids).not.toContain(unrated.id);
   });
 });
 

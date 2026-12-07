@@ -1,5 +1,5 @@
 import { DAY_MS, WINDOW_CAP, WINDOW_DAYS } from '@/core/constants';
-import { isEligible } from '@/core/rules';
+import { currentRatingsFrom, isEligible } from '@/core/rules';
 import type {
   AnalysisQueue,
   AppServices,
@@ -62,8 +62,10 @@ function createRepo(clock: () => number): GameRepository & {
     return filter?.limit !== undefined ? list.slice(0, filter.limit) : list;
   };
   // Same rules as the real repository (core/rules), so the demo matches production.
-  const windowGames = (now = clock()) =>
-    sorted({ since: now - WINDOW_DAYS * DAY_MS }).filter((g) => isEligible(g, now)).slice(0, WINDOW_CAP);
+  const windowGames = (now = clock()) => {
+    const current = currentRatingsFrom(sorted({}));
+    return sorted({ since: now - WINDOW_DAYS * DAY_MS }).filter((g) => isEligible(g, now, current)).slice(0, WINDOW_CAP);
+  };
 
   return {
     games,

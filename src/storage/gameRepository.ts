@@ -1,7 +1,7 @@
 import Dexie, { type Collection } from 'dexie';
 import { DAY_MS, WINDOW_CAP, WINDOW_DAYS } from '@/core/constants';
 import type { GameFilter, GameRepository } from '@/core/contracts';
-import { isEligible } from '@/core/rules';
+import { currentRatingsFrom, isEligible, type CurrentRatings } from '@/core/rules';
 import type { Game, GameAnalysis, GameSummary, Site, SyncState } from '@/core/types';
 import type { ChessTrainerDB } from './db';
 import { guarded, log } from './logging';
@@ -36,17 +36,41 @@ export class DexieGameRepository implements GameRepository {
     return this.query(filter).count();
   }
 
-  getAnalyzedWindow(now: number = Date.now()): Promise<Game[]> {
-    return this.windowCollection(now).toArray();
+  async getAnalyzedWindow(now: number = Date.now()): Promise<Game[]> {
+    return (await this.windowCollection(now)).toArray();
+  }
+
+  /**
+   * The player's latest rating per site and time control. Only the newest game
+   * of each site is scanned until every time class present has a rating.
+   */
+  async currentRatings(): Promise<CurrentRatings> {
+    const latest: Game[] = [];
+    for (const site of ['lichess', 'chesscom'] as const) {
+      const seen = new Set<string>();
+      await this.db.games
+        .where('[site+playedAt]')
+        .between([site, Dexie.minKey], [site, Dexie.maxKey], true, true)
+        .reverse()
+        .until(() => seen.size === TIME_CLASS_COUNT)
+        .each((g) => {
+          if (g.playerRating !== undefined && !seen.has(g.timeClass)) {
+            seen.add(g.timeClass);
+            latest.push(g);
+          }
+        });
+    }
+    return currentRatingsFrom(latest);
   }
 
   /** Eligible games (see core/rules) from the last WINDOW_DAYS, newest first, at most WINDOW_CAP. */
-  private windowCollection(now: number) {
+  private async windowCollection(now: number) {
+    const current = await this.currentRatings();
     return this.db.games
       .where('playedAt')
       .aboveOrEqual(windowStart(now))
       .reverse()
-      .filter((g) => isEligible(g, now))
+      .filter((g) => isEligible(g, now, current))
       .limit(WINDOW_CAP);
   }
 
@@ -75,7 +99,7 @@ export class DexieGameRepository implements GameRepository {
 
   private prune(now: number): Promise<number> {
     return this.db.transaction('rw', this.db.games, this.db.analyses, async () => {
-      const inWindow = new Set(await this.windowCollection(now).primaryKeys());
+      const inWindow = new Set(await (await this.windowCollection(now)).primaryKeys());
       const stale = await this.db.analyses
         .filter((a) => a.moves !== undefined && !inWindow.has(a.gameId))
         .toArray();
@@ -114,6 +138,8 @@ export class DexieGameRepository implements GameRepository {
     return col;
   }
 }
+
+const TIME_CLASS_COUNT = 5; // bullet, blitz, rapid, classical, correspondence
 
 function windowStart(now: number): number {
   return now - WINDOW_DAYS * DAY_MS;

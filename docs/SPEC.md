@@ -7,8 +7,9 @@ Full scope document: https://claude.ai/artifact/D368otZs66Q7SpP9KKa2GV
    and Chess.com (`/pub/player/{username}/games/archives`, then monthly PGN). Every game
    goes to the archive.
 2. Analyze — Stockfish on the device. Analyzed window: last 90 days, max 100 eligible games
-   total, newest first. Eligible = both players rated and opponent ≥ 50% of the player's
-   rating at game time. Two passes: shallow (depth 10) on every position, deep (depth 14) only
+   total, newest first. Eligible = both players rated; the player's rating in that game is at
+   least 50% of their current rating in the same site + time control (current = rating in the
+   newest game of that pool); and the two players were less than 600 points apart. Two passes: shallow (depth 10) on every position, deep (depth 14) only
    on the player's own swings outside known theory. Lichess evals ignored.
 3. Diagnose — score by opening/color, where theory ends, first serious mistake (move +
    phase), clock pressure. < 30 games = low confidence; a pattern needs ≥ 3 occurrences.

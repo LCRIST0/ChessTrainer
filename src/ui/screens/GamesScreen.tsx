@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import type { Game, GameSummary, Result, Site, TimeClass } from '@/core/types';
 import { WINDOW_CAP } from '@/core/constants';
-import { EXCLUSION_TEXT, exclusionReason } from '@/core/rules';
+import { EXCLUSION_TEXT, currentRatingsFrom, exclusionReason, type CurrentRatings } from '@/core/rules';
 import { useServices } from '../services';
 import { useQueueProgress } from '../hooks/useQueueProgress';
 import { COLOR_NAMES, RESULT_NAMES, SITE_NAMES, TIME_CLASS_NAMES, formatDate } from '../lib/format';
@@ -14,6 +14,8 @@ interface GamesData {
   summaries: Map<string, GameSummary>;
   /** gameId → error message for games whose analysis failed. */
   failures: Map<string, string>;
+  /** Latest rating per site and time control, for the skip reasons. */
+  current: CurrentRatings;
 }
 
 type Filter<T extends string> = T | 'all';
@@ -40,8 +42,8 @@ export function analysisStatus(
 }
 
 /** Why a game is not in the analyzed window, in words. */
-export function outsideReason(game: Game, now: number): string {
-  const reason = exclusionReason(game, now);
+export function outsideReason(game: Game, now: number, current?: CurrentRatings): string {
+  const reason = exclusionReason(game, now, current);
   return reason ? EXCLUSION_TEXT[reason] : `Beyond the ${WINDOW_CAP} most recent games`;
 }
 
@@ -69,6 +71,7 @@ function useGamesData(): GamesData | undefined {
         windowIds: new Set(window.map((g) => g.id)),
         summaries: new Map(summaries.map((s) => [s.gameId, s])),
         failures: new Map(failed.map((e) => [e.gameId, e.error ?? 'Analysis failed'])),
+        current: currentRatingsFrom(games), // listGames() is newest first
       });
     })();
     return () => {
@@ -217,7 +220,7 @@ export function GamesScreen() {
                         className={`status status-${status}`}
                         title={status === 'failed' ? data.failures.get(g.id) : undefined}
                       >
-                        {status === 'outside' ? `Skipped: ${outsideReason(g, Date.now()).toLowerCase()}` : STATUS_TEXT[status]}
+                        {status === 'outside' ? `Skipped: ${outsideReason(g, Date.now(), data.current).toLowerCase()}` : STATUS_TEXT[status]}
                       </span>
                     </span></td>
                   </tr>
