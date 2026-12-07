@@ -1,0 +1,49 @@
+// Builds the real AppServices for the browser: Dexie storage, both game
+// sources, Stockfish on this device, and the persistent analysis queue.
+
+import type { AppServices, OpeningLookup } from '@/core/contracts';
+import { ChessComSource } from '@/import/chesscom';
+import { LichessSource } from '@/import/lichess';
+import { loadDefaultOpeningLookup } from '@/import/openings';
+import { syncSite } from '@/import/sync';
+import { createDatabase } from '@/storage/db';
+import { DexieGameRepository } from '@/storage/gameRepository';
+import { DexieQueueStore } from '@/storage/queueStore';
+import { GameAnalyzer, PersistentAnalysisQueue, classifyPhase, createBrowserEngine } from '@/engine';
+import { createAppServices } from './appServices';
+
+export function createBrowserServices(): AppServices {
+  const db = createDatabase();
+  const repo = new DexieGameRepository(db);
+
+  // The engine starts lazily on the first evaluation, so building it here is cheap.
+  const analyzer = new GameAnalyzer(createBrowserEngine(), classifyPhase);
+  const queue = new PersistentAnalysisQueue({
+    store: new DexieQueueStore(db),
+    loadGame: (id) => repo.getGame(id),
+    saveAnalysis: (a) => repo.saveAnalysis(a),
+    analyzer,
+  });
+
+  // The opening table (~470 KB) loads on the first sync, not at startup.
+  let openings: Promise<OpeningLookup | undefined> | undefined;
+  const getOpenings = () => {
+    openings ??= loadDefaultOpeningLookup().catch((err: unknown) => {
+      console.error('Opening names unavailable', err);
+      openings = undefined; // retry on the next sync
+      return undefined;
+    });
+    return openings;
+  };
+
+  const services = createAppServices({
+    repo,
+    queue,
+    sources: { lichess: new LichessSource(), chesscom: new ChessComSource() },
+    syncSite: async (args) => syncSite({ ...args, openings: await getOpenings() }),
+  });
+
+  // Resume games left in the queue by a previous visit.
+  queue.start();
+  return services;
+}

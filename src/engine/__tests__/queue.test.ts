@@ -130,6 +130,8 @@ describe('PersistentAnalysisQueue', () => {
     expect(saved.map((a) => a.gameId)).toEqual(['ok']);
     expect(await store.get('bad')).toMatchObject({ status: 'error', error: 'boom bad' });
     expect(await store.get('missing-1')).toMatchObject({ status: 'error', error: 'Game missing-1 not found' });
+    const failures = await queue.failures();
+    expect(failures.map((e) => e.gameId).sort()).toEqual(['bad', 'missing-1']);
   });
 
   it('re-enqueueing an errored game retries it', async () => {

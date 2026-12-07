@@ -125,6 +125,8 @@ export interface AnalysisQueue {
   subscribe(listener: (p: QueueProgress) => void): () => void;
   /** Fires after each game's analysis is saved. */
   onGameAnalyzed(listener: (analysis: GameAnalysis) => void): () => void;
+  /** Entries whose analysis failed, with the error message. */
+  failures(): Promise<QueueEntry[]>;
 }
 
 // ---------- App wiring (lead integrates; Agent C consumes) ----------

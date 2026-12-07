@@ -400,6 +400,10 @@ select {
 .status-analyzing {
   color: var(--accent);
 }
+.status-failed {
+  color: var(--blunder);
+  cursor: help;
+}
 .status-queued,
 .status-outside {
   color: var(--muted);

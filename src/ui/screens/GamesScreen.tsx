@@ -10,26 +10,30 @@ interface GamesData {
   total: number;
   windowIds: Set<string>;
   summaries: Map<string, GameSummary>;
+  /** gameId → error message for games whose analysis failed. */
+  failures: Map<string, string>;
 }
 
 type Filter<T extends string> = T | 'all';
 
-export type AnalysisStatus = 'analyzed' | 'analyzing' | 'queued' | 'outside';
+export type AnalysisStatus = 'analyzed' | 'analyzing' | 'queued' | 'failed' | 'outside';
 
 const STATUS_TEXT: Record<AnalysisStatus, string> = {
   analyzed: 'Analyzed',
   analyzing: 'Analyzing…',
   queued: 'Queued',
+  failed: 'Failed',
   outside: 'Outside window',
 };
 
 export function analysisStatus(
   gameId: string,
-  data: Pick<GamesData, 'windowIds' | 'summaries'>,
+  data: Pick<GamesData, 'windowIds' | 'summaries'> & Partial<Pick<GamesData, 'failures'>>,
   currentGameId: string | undefined,
 ): AnalysisStatus {
   if (data.summaries.has(gameId)) return 'analyzed';
   if (currentGameId === gameId) return 'analyzing';
+  if (data.failures?.has(gameId)) return 'failed';
   return data.windowIds.has(gameId) ? 'queued' : 'outside';
 }
 
@@ -43,10 +47,11 @@ function useGamesData(): GamesData | undefined {
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const [games, total, window] = await Promise.all([
+      const [games, total, window, failed] = await Promise.all([
         repo.listGames(),
         repo.countGames(),
         repo.getAnalyzedWindow(),
+        queue.failures(),
       ]);
       const summaries = await repo.listSummaries(games.map((g) => g.id));
       if (cancelled) return;
@@ -55,12 +60,13 @@ function useGamesData(): GamesData | undefined {
         total,
         windowIds: new Set(window.map((g) => g.id)),
         summaries: new Map(summaries.map((s) => [s.gameId, s])),
+        failures: new Map(failed.map((e) => [e.gameId, e.error ?? 'Analysis failed'])),
       });
     })();
     return () => {
       cancelled = true;
     };
-  }, [repo, version]);
+  }, [repo, queue, version]);
 
   return data;
 }
@@ -199,7 +205,12 @@ export function GamesScreen() {
                     </span></td>
                     <td data-label="Accuracy"><span className="cell">{summary ? summary.accuracy.toFixed(1) : <span className="muted">—</span>}</span></td>
                     <td data-label="Analysis"><span className="cell">
-                      <span className={`status status-${status}`}>{STATUS_TEXT[status]}</span>
+                      <span
+                        className={`status status-${status}`}
+                        title={status === 'failed' ? data.failures.get(g.id) : undefined}
+                      >
+                        {STATUS_TEXT[status]}
+                      </span>
                     </span></td>
                   </tr>
                 );

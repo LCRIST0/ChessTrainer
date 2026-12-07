@@ -79,6 +79,10 @@ export class PersistentAnalysisQueue implements AnalysisQueue {
     return this.analyzedEmitter.add(listener);
   }
 
+  failures(): Promise<QueueEntry[]> {
+    return this.deps.store.listByStatus('error');
+  }
+
   private kick(): void {
     if (this.loopActive) return;
     this.loopActive = true;

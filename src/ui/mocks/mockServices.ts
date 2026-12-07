@@ -9,7 +9,7 @@ import type {
   SyncResult,
   Usernames,
 } from '@/core/contracts';
-import type { Game, GameAnalysis, GameSummary, Site, SyncState } from '@/core/types';
+import type { Game, GameAnalysis, GameSummary, QueueEntry, Site, SyncState } from '@/core/types';
 import { GAME_FIXTURES, type GameFixture } from './fixtures';
 import { buildAnalysis, buildGame } from './buildFixtures';
 
@@ -133,6 +133,7 @@ export function createMockServices(options: MockServicesOptions = {}): MockServi
   const pendingIds: string[] = [];
   let done = repo.analyses.size;
   let errors = 0;
+  const failed: QueueEntry[] = [];
   let running = false;
   let current: { gameId: string; ply: number; total: number } | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -161,6 +162,7 @@ export function createMockServices(options: MockServicesOptions = {}): MockServi
     if (current?.gameId === gameId) current = undefined;
     if (!game || !f) {
       errors += 1;
+      failed.push({ gameId, status: 'error', enqueuedAt: Date.now(), updatedAt: Date.now(), error: 'No fixture for this game' });
       emit();
       return;
     }
@@ -219,6 +221,9 @@ export function createMockServices(options: MockServicesOptions = {}): MockServi
     onGameAnalyzed(listener) {
       analyzedListeners.add(listener);
       return () => analyzedListeners.delete(listener);
+    },
+    async failures() {
+      return [...failed];
     },
   };
 
