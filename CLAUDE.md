@@ -13,8 +13,8 @@ for the board — do NOT add chessground (GPL). Vitest + Testing Library + fake-
 - `src/core/*` (types, constants, contracts) is owned by the lead. Do not edit it.
   If you need a change, stop and describe it in your final report.
 - Stay inside your module folder. Ownership:
-  - `src/import/`, `src/storage/` → Agent A
-  - `src/engine/` → Agent B
+  - `src/import/`, `src/storage/`, `src/stats/`, `src/discovery/` → Agent A
+  - `src/engine/`, `src/trainer/` → Agent B
   - `src/ui/` → Agent C
   - `src/app/` (wiring), `src/log/` (logging) → lead
 - Code against the interfaces in `src/core/contracts.ts`, never against another
@@ -22,6 +22,8 @@ for the board — do NOT add chessground (GPL). Vitest + Testing Library + fake-
 - Never use evaluations computed by Lichess. All evaluation runs locally.
 - No network calls in tests. Use fixtures in `<module>/__fixtures__/`.
 - No new runtime dependency without stating why in your report.
+- Dexie schema changes: add a new `version(n)` with only the changed stores; never
+  edit an existing version (users have data in it).
 - Every module ships tests. `npm run typecheck` and `npm test` must pass.
 
 ## Logging (required)

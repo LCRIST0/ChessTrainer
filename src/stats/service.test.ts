@@ -1,6 +1,6 @@
 import { DAY_MS } from '@/core/constants';
-import type { GameRepository } from '@/core/contracts';
-import type { Game } from '@/core/types';
+import type { GameFilter, GameRepository } from '@/core/contracts';
+import type { Game, GameAnalysis, Site, SyncState } from '@/core/types';
 import { MemorySink, configureLogging, resetLogging } from '@/log';
 import { createDatabase, type ChessTrainerDB } from '@/storage/db';
 import { DexieGameRepository } from '@/storage/gameRepository';
@@ -109,20 +109,21 @@ describe('createStatsService', () => {
 
   it('falls back to ratings derived from listGames when the repo has no currentRatings', async () => {
     await seed();
-    const plain: GameRepository = {
-      upsertGames: (g) => repo.upsertGames(g),
-      getGame: (id) => repo.getGame(id),
-      listGames: (f) => repo.listGames(f),
-      countGames: (f) => repo.countGames(f),
-      getAnalyzedWindow: (n) => repo.getAnalyzedWindow(n),
-      saveAnalysis: (a) => repo.saveAnalysis(a),
-      getAnalysis: (id) => repo.getAnalysis(id),
-      listSummaries: (ids) => repo.listSummaries(ids),
-      pruneOutsideWindow: (n) => repo.pruneOutsideWindow(n),
-      getSyncState: (s, u) => repo.getSyncState(s, u),
-      setSyncState: (s) => repo.setSyncState(s),
+    // A repository without currentRatings (older contract): the service must still work.
+    const plain = {
+      upsertGames: (g: Game[]) => repo.upsertGames(g),
+      getGame: (id: string) => repo.getGame(id),
+      listGames: (f?: GameFilter) => repo.listGames(f),
+      countGames: (f?: GameFilter) => repo.countGames(f),
+      getAnalyzedWindow: (n?: number) => repo.getAnalyzedWindow(n),
+      saveAnalysis: (a: GameAnalysis) => repo.saveAnalysis(a),
+      getAnalysis: (id: string) => repo.getAnalysis(id),
+      listSummaries: (ids?: string[]) => repo.listSummaries(ids),
+      pruneOutsideWindow: (n?: number) => repo.pruneOutsideWindow(n),
+      getSyncState: (s: Site, u: string) => repo.getSyncState(s, u),
+      setSyncState: (s: SyncState) => repo.setSyncState(s),
     };
-    const stats = await createStatsService(plain).getDashboard({ range: 'last90' }, NOW);
+    const stats = await createStatsService(plain as unknown as GameRepository).getDashboard({ range: 'last90' }, NOW);
     expect(stats.games).toBe(3);
   });
 

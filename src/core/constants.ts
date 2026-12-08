@@ -35,3 +35,15 @@ export const DEEP_DEPTH = 14;
 export const DEEP_RECHECK_SWING = 0.05;
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
+
+// ---------- Opening trainer ----------
+
+/** Repertoire lines are built this many full moves deep (16 plies). */
+export const REPERTOIRE_MAX_MOVES = 8;
+/** Opponent replies are added, most played first, until they cover this share of games. */
+export const REPERTOIRE_COVERAGE = 0.8;
+/** In lines detected from the user's games, opponent replies below this share are ignored. */
+export const DETECT_MIN_REPLY_SHARE = 0.1;
+/** New cards introduced per day; reviews are not capped. */
+export const NEW_CARDS_PER_DAY = 10;
+

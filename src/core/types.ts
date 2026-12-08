@@ -165,3 +165,105 @@ export interface LogEntry {
   data?: Record<string, unknown>;
   error?: LogErrorInfo;
 }
+
+// ---------- Opening trainer ----------
+
+export type RepertoireSource = 'detected' | 'catalog' | 'custom';
+
+export interface Repertoire {
+  id: string;
+  name: string;
+  /** The color the user plays in this repertoire. */
+  color: Color;
+  /** SAN moves from the initial position to where the repertoire starts (e.g. a named opening). */
+  startSan: string[];
+  source: RepertoireSource;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** Where a repertoire move came from. */
+export type MoveOrigin = 'games' | 'explorer' | 'engine' | 'catalog' | 'manual';
+
+/** One move in a repertoire tree, keyed by the position it is played from. */
+export interface RepertoireEdge {
+  /** `${repertoireId}:${fromEpd}:${uci}` */
+  id: string;
+  repertoireId: string;
+  /** EPD (first 4 FEN fields) of the position the move is played from. */
+  fromEpd: string;
+  /** Full FEN of that position, for the board. */
+  fromFen: string;
+  toEpd: string;
+  san: string;
+  uci: string;
+  /** Ply of this move from the initial position (1 = White's first move). */
+  ply: number;
+  /** The user's moves are trained; opponent moves are the prompts. */
+  side: 'user' | 'opponent';
+  origin: MoveOrigin;
+  /** Opponent moves: share (0..1) of explorer games (or the user's games) that continue with this move. */
+  share?: number;
+  /** The user's own note on the idea of the move. */
+  note?: string;
+  /** The user's usual move here loses this much win probability per the engine; betterSan is the engine's move. */
+  engineWarning?: { winProbLoss: number; betterSan: string };
+}
+
+/** FSRS scheduling state per card. Mirrors ts-fsrs Card, with epoch ms instead of Date. */
+export interface FsrsState {
+  due: number;
+  stability: number;
+  difficulty: number;
+  elapsedDays: number;
+  scheduledDays: number;
+  learningSteps: number;
+  reps: number;
+  lapses: number;
+  /** 0 New, 1 Learning, 2 Review, 3 Relearning (ts-fsrs State). */
+  state: 0 | 1 | 2 | 3;
+  lastReview?: number;
+}
+
+/** One trainable position: the user is to move and must play the repertoire move. */
+export interface TrainingCard {
+  /** `${repertoireId}:${fromEpd}` */
+  id: string;
+  repertoireId: string;
+  fromEpd: string;
+  fromFen: string;
+  /** SAN moves from the initial position to fromFen (one path if several transpose). */
+  lineSan: string[];
+  expectedSan: string;
+  expectedUci: string;
+  fsrs: FsrsState;
+  /** Set by game feedback: the card was missed in a real game at this time. */
+  missedInGameAt?: number;
+}
+
+export type ReviewGrade = 'again' | 'hard' | 'good' | 'easy';
+
+export interface ReviewLog {
+  id?: number;
+  cardId: string;
+  at: number;
+  grade: ReviewGrade;
+  playedSan: string;
+  correct: boolean;
+  source: 'drill' | 'game';
+}
+
+/** An opponent reply seen in a real game that the repertoire does not cover yet. */
+export interface UncoveredReply {
+  /** `${repertoireId}:${fromEpd}:${san}` */
+  id: string;
+  repertoireId: string;
+  fromEpd: string;
+  fromFen: string;
+  san: string;
+  ply: number;
+  gameId: string;
+  seenAt: number;
+  /** How many games reached it. */
+  count: number;
+}

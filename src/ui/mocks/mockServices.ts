@@ -1,5 +1,6 @@
 import { DAY_MS, WINDOW_CAP, WINDOW_DAYS } from '@/core/constants';
 import { currentRatingsFrom, isEligible } from '@/core/rules';
+import { notBuilt } from '@/core/notBuilt';
 import type {
   AnalysisQueue,
   AppServices,
@@ -95,6 +96,9 @@ function createRepo(clock: () => number): GameRepository & {
     },
     async getAnalyzedWindow(now) {
       return windowGames(now);
+    },
+    async currentRatings() {
+      return currentRatingsFrom(sorted({}));
     },
     async saveAnalysis(analysis) {
       analyses.set(analysis.gameId, analysis);
@@ -327,6 +331,13 @@ export function createMockServices(options: MockServicesOptions = {}): MockServi
     queue,
     logs,
     stats,
+    // Placeholders until Agent C adds mock trainer services (Phase 3).
+    catalog: notBuilt('catalog'),
+    explorer: notBuilt('explorer'),
+    repertoires: notBuilt('repertoires'),
+    discovery: notBuilt('discovery'),
+    builder: notBuilt('builder'),
+    training: notBuilt('training'),
     sync,
     completeAnalysis: finish,
   };

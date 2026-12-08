@@ -14,6 +14,7 @@ import { getLogger, startLogging } from '@/log';
 import { createAppServices } from './appServices';
 import { backfillSummaries } from './backfill';
 import { createStatsService } from '@/stats';
+import { notBuilt } from '@/core/notBuilt';
 
 export function createBrowserServices(): AppServices {
   // Logging first, so everything below can be traced.
@@ -46,6 +47,13 @@ export function createBrowserServices(): AppServices {
     queue,
     logs: logging.reader,
     stats: createStatsService(repo),
+    // Placeholders until Phase 3 modules land.
+    catalog: notBuilt('catalog'),
+    explorer: notBuilt('explorer'),
+    repertoires: notBuilt('repertoires'),
+    discovery: notBuilt('discovery'),
+    builder: notBuilt('builder'),
+    training: notBuilt('training'),
     sources: { lichess: new LichessSource(), chesscom: new ChessComSource() },
     syncSite: async (args) => syncSite({ ...args, openings: await getOpenings() }),
   });

@@ -1,8 +1,16 @@
 // Module boundaries. Each agent implements one side and codes against the
 // others through these interfaces only. Owned by the lead.
 
+import type { CurrentRatings } from './rules';
 import type {
   Color,
+  Repertoire,
+  RepertoireEdge,
+  RepertoireSource,
+  ReviewGrade,
+  ReviewLog,
+  TrainingCard,
+  UncoveredReply,
   LogEntry,
   LogLevel,
   LogScope,
@@ -68,6 +76,9 @@ export interface GameRepository {
   listSummaries(gameIds?: string[]): Promise<GameSummary[]>;
   /** Drops per-move evals for games outside the window; keeps summaries. */
   pruneOutsideWindow(now?: number): Promise<number>;
+
+  /** The user's latest rating per site + time control (see core/rules poolKey). */
+  currentRatings(): Promise<CurrentRatings>;
 
   getSyncState(site: Site, username: string): Promise<SyncState | undefined>;
   setSyncState(state: SyncState): Promise<void>;
@@ -259,11 +270,219 @@ export interface StatsService {
   getDashboard(filter: StatsFilter, now?: number): Promise<DashboardStats>;
 }
 
+// ---------- Opening trainer ----------
+
+/** A named opening from the bundled Lichess chess-openings data (CC0). */
+export interface OpeningEntry {
+  eco: string;
+  /** Full name, e.g. "Caro-Kann Defense: Advance Variation". */
+  name: string;
+  /** Text before the first ":" of the name. */
+  family: string;
+  sanMoves: string[];
+  /** EPD of the final position. */
+  epd: string;
+}
+
+export interface OpeningCatalog {
+  /** Case-insensitive match on name, family and ECO; families first, shortest lines first. */
+  search(text: string, limit?: number): Promise<OpeningEntry[]>;
+  byEpd(epd: string): Promise<OpeningEntry | undefined>;
+}
+
+export interface ExplorerMove {
+  san: string;
+  uci: string;
+  white: number;
+  draws: number;
+  black: number;
+  /** white + draws + black */
+  games: number;
+  averageRating?: number;
+}
+
+export interface ExplorerQuery {
+  fen: string;
+  /** The user's rating; the client maps it to the explorer's rating buckets (this and the next one up). */
+  rating: number;
+  timeClass?: TimeClass;
+}
+
+export interface ExplorerResult {
+  /** Most played first. */
+  moves: ExplorerMove[];
+  totalGames: number;
+  fromCache: boolean;
+  fetchedAt: number;
+}
+
+/**
+ * Lichess opening explorer (lichess games database). Requires the user's personal
+ * Lichess token since the explorer stopped accepting anonymous requests.
+ */
+export interface ExplorerClient {
+  hasToken(): boolean;
+  /** Stored in this browser only; null removes it. */
+  setToken(token: string | null): void;
+  /** Resolves true if the explorer accepts the token. */
+  testToken(token: string): Promise<boolean>;
+  /**
+   * Answers are cached locally (IndexedDB). When the explorer is unreachable a
+   * cached answer is returned even if stale. Errors have readable messages
+   * (no token, token rejected, offline, explorer down).
+   */
+  query(q: ExplorerQuery, signal?: AbortSignal): Promise<ExplorerResult>;
+}
+
+export interface RepertoireStore {
+  listRepertoires(): Promise<Repertoire[]>;
+  getRepertoire(id: string): Promise<Repertoire | undefined>;
+  saveRepertoire(r: Repertoire): Promise<void>;
+  /** Also deletes its edges, cards, review logs and uncovered replies. */
+  deleteRepertoire(id: string): Promise<void>;
+  listEdges(repertoireId: string): Promise<RepertoireEdge[]>;
+  putEdges(edges: RepertoireEdge[]): Promise<void>;
+  deleteEdges(ids: string[]): Promise<void>;
+  /** All cards, or one repertoire's; dueBefore filters on fsrs.due. */
+  listCards(filter?: { repertoireId?: string; dueBefore?: number }): Promise<TrainingCard[]>;
+  putCards(cards: TrainingCard[]): Promise<void>;
+  deleteCards(ids: string[]): Promise<void>;
+  addReviewLog(log: ReviewLog): Promise<void>;
+  listReviewLogs(filter?: { cardId?: string; since?: number }): Promise<ReviewLog[]>;
+  putUncovered(replies: UncoveredReply[]): Promise<void>;
+  listUncovered(repertoireId?: string): Promise<UncoveredReply[]>;
+  deleteUncovered(ids: string[]): Promise<void>;
+}
+
+/** A line the user actually plays, built from their imported games. */
+export interface DetectedLine {
+  color: Color;
+  /** Family of the deepest named opening the line reaches ("Unknown" if none). */
+  family: string;
+  /** Deepest named opening reached by the main line, if any. */
+  name?: string;
+  eco?: string;
+  /** Games that follow at least the first user move of this line. */
+  games: number;
+  results: ResultCounts;
+  /**
+   * Tree from the initial position, at most REPERTOIRE_MAX_MOVES deep. User moves:
+   * the user's most frequent move at each position reached at least
+   * MIN_PATTERN_OCCURRENCES times. Opponent moves: replies with share ≥
+   * DETECT_MIN_REPLY_SHARE. engineWarning is set when analyses show the user's
+   * usual move loses ≥ LABEL_THRESHOLDS.inaccuracy on average.
+   */
+  edges: Omit<RepertoireEdge, 'id' | 'repertoireId'>[];
+}
+
+export interface OpeningSuggestion {
+  /** most_played: the user's own lines; needs_work: low score with enough games; starter: a sound low-theory choice for beginners. */
+  kind: 'most_played' | 'needs_work' | 'starter';
+  color: Color;
+  family: string;
+  name: string;
+  eco?: string;
+  startSan: string[];
+  games?: number;
+  /** 0..1 */
+  score?: number;
+  /** One sentence shown to the user. */
+  reason: string;
+}
+
+export interface RepertoireDiscovery {
+  /** From games in the last WINDOW_DAYS that pass the eligibility rules; most played first. */
+  detectFromGames(color: Color): Promise<DetectedLine[]>;
+  suggestions(): Promise<OpeningSuggestion[]>;
+}
+
+export interface BuildProgress {
+  done: number;
+  total: number;
+  /** Current step for the UI, e.g. "Asking the explorer about 3. e5". */
+  step: string;
+}
+
+export interface BuildOptions {
+  /** Full moves deep; default REPERTOIRE_MAX_MOVES. */
+  maxMoves?: number;
+  /** Default REPERTOIRE_COVERAGE. */
+  coverage?: number;
+  /** Rating used for explorer queries (opponents at this level). */
+  rating: number;
+  timeClass?: TimeClass;
+  signal?: AbortSignal;
+  onProgress?: (p: BuildProgress) => void;
+}
+
+export interface RepertoireBuilder {
+  createFromDetected(line: DetectedLine, name?: string): Promise<Repertoire>;
+  createFromOpening(input: { name: string; color: Color; startSan: string[]; source: RepertoireSource }): Promise<Repertoire>;
+  /**
+   * Fills the tree up to maxMoves, keeping existing moves. Opponent positions:
+   * explorer replies, most played first, until `coverage` of games. User
+   * positions without a move: an explorer candidate checked by the local engine.
+   * Creates or updates the training cards.
+   */
+  extend(repertoireId: string, opts: BuildOptions): Promise<{ added: number; explorerCalls: number }>;
+  /** Sets the user's move at a position; the subtree below the old move is removed. */
+  setUserMove(repertoireId: string, fromFen: string, san: string): Promise<void>;
+  addOpponentMove(repertoireId: string, fromFen: string, san: string): Promise<void>;
+  /** Removes the move and everything only reachable through it. */
+  removeMove(edgeId: string): Promise<void>;
+  setNote(edgeId: string, note: string | null): Promise<void>;
+}
+
+export interface TrainingSummary {
+  dueNow: number;
+  /** New cards available today (after the NEW_CARDS_PER_DAY cap). */
+  newToday: number;
+  learning: number;
+  review: number;
+  total: number;
+  /** Next due time after now, if nothing is due. */
+  nextDue?: number;
+}
+
+export interface ReviewOutcome {
+  correct: boolean;
+  expectedSan: string;
+  grade: ReviewGrade;
+  nextDue: number;
+}
+
+export interface GameFeedback {
+  gameId: string;
+  /** User moves that left the repertoire; their cards are now due. */
+  deviations: { cardId: string; ply: number; playedSan: string; expectedSan: string }[];
+  /** Opponent replies the repertoire does not cover (also stored as UncoveredReply). */
+  uncovered: UncoveredReply[];
+}
+
+export interface TrainingService {
+  /** Due cards (FSRS), missed-in-game first, then by due time; new cards capped per day. */
+  dueCards(opts?: { repertoireId?: string; now?: number; limit?: number }): Promise<TrainingCard[]>;
+  /**
+   * Grades the user's move on a card: wrong → again; right with a hint → hard;
+   * right → good. Updates FSRS state and writes a ReviewLog.
+   */
+  review(cardId: string, playedSan: string, opts?: { now?: number; usedHint?: boolean }): Promise<ReviewOutcome>;
+  summary(opts?: { repertoireId?: string; now?: number }): Promise<TrainingSummary>;
+  /** Compares a game with the user's repertoires of that color. */
+  applyGameFeedback(game: Game): Promise<GameFeedback>;
+}
+
 export interface AppServices {
   repo: GameRepository;
   queue: AnalysisQueue;
   logs: LogReader;
   stats: StatsService;
+  catalog: OpeningCatalog;
+  explorer: ExplorerClient;
+  repertoires: RepertoireStore;
+  discovery: RepertoireDiscovery;
+  builder: RepertoireBuilder;
+  training: TrainingService;
   /** Imports new games from every site with a username, then enqueues the analyzed window. */
   sync(usernames: Usernames, onProgress?: (p: SyncProgress) => void): Promise<SyncResult>;
 }

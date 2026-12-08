@@ -8,6 +8,12 @@ import type {
   GameSource,
   LogReader,
   StatsService,
+  OpeningCatalog,
+  ExplorerClient,
+  RepertoireStore,
+  RepertoireDiscovery,
+  RepertoireBuilder,
+  TrainingService,
   SyncProgress,
   SyncResult,
   Usernames,
@@ -30,6 +36,12 @@ export interface AppDeps {
   queue: AnalysisQueue;
   logs: LogReader;
   stats: StatsService;
+  catalog: OpeningCatalog;
+  explorer: ExplorerClient;
+  repertoires: RepertoireStore;
+  discovery: RepertoireDiscovery;
+  builder: RepertoireBuilder;
+  training: TrainingService;
   sources: Partial<Record<Site, GameSource>>;
   syncSite: (args: SiteSyncArgs) => Promise<{ site: Site; newGames: number }>;
   now?: () => number;
@@ -110,5 +122,17 @@ export function createAppServices(deps: AppDeps): { services: AppServices; resum
     deps.queue.start();
   }
 
-  return { services: { repo: deps.repo, queue: deps.queue, logs: deps.logs, stats: deps.stats, sync }, resumeQueue };
+  return { services: {
+      repo: deps.repo,
+      queue: deps.queue,
+      logs: deps.logs,
+      stats: deps.stats,
+      catalog: deps.catalog,
+      explorer: deps.explorer,
+      repertoires: deps.repertoires,
+      discovery: deps.discovery,
+      builder: deps.builder,
+      training: deps.training,
+      sync,
+    }, resumeQueue };
 }
