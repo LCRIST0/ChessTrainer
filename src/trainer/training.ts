@@ -1,18 +1,58 @@
 // Spaced-repetition drills over repertoire cards (FSRS via ts-fsrs), plus
 // feedback from real games: deviations make cards due, unknown replies are kept.
 
-import { NEW_CARDS_PER_DAY, REPERTOIRE_MAX_MOVES, DAY_MS } from '@/core/constants';
-import type { GameFeedback, RepertoireStore, TrainingService, TrainingSummary } from '@/core/contracts';
+import { NEW_CARDS_PER_DAY, REPERTOIRE_MAX_MOVES, DAY_MS, LABEL_THRESHOLDS } from '@/core/constants';
+import type {
+  GameFeedback,
+  GuideLibrary,
+  MoveJudge,
+  MoveVerdict,
+  RepertoireStore,
+  ReviewOutcome,
+  TrainingService,
+  TrainingSummary,
+} from '@/core/contracts';
 import type { Game, ReviewGrade, ReviewLog, TrainingCard, UncoveredReply } from '@/core/types';
 import { getLogger } from '@/log';
 import { createScheduler, scheduleReview } from './fsrs';
-import { cardId, epdFromFen, indexByFrom, INITIAL_FEN, normalizeSan, playMove, repertoireIdOf } from './tree';
+import { cardId, edgeId, epdFromFen, indexByFrom, INITIAL_FEN, normalizeSan, playMove, repertoireIdOf } from './tree';
 
 const log = getLogger('app');
 
 export interface TrainingServiceDeps {
   store: RepertoireStore;
+  /** Judges moves that differ from the repertoire; without it every other move is wrong. */
+  judge?: MoveJudge;
+  /** Source of the "why" shown with the repertoire move; falls back to the user's note. */
+  guides?: GuideLibrary;
   now?: () => number;
+}
+
+/** A move the engine finds fine: below the inaccuracy threshold. */
+export function isPlayable(verdict: Pick<MoveVerdict, 'winProbLoss'>): boolean {
+  return verdict.winProbLoss < LABEL_THRESHOLDS.inaccuracy;
+}
+
+/**
+ * Why the repertoire move is played: a guide's explanation of that move from
+ * that position, else the user's own note on the edge.
+ */
+export async function explainMove(
+  store: RepertoireStore,
+  guides: GuideLibrary | undefined,
+  at: { repertoireId: string; fromEpd: string; san: string; uci: string },
+): Promise<string | undefined> {
+  if (guides) {
+    try {
+      const found = await guides.explain(at.fromEpd, at.san);
+      if (found?.why) return found.why;
+    } catch (err) {
+      log.warn('trainer.explain_failed', 'Could not read the opening guides; showing your note instead.', { repertoireId: at.repertoireId }, err);
+    }
+  }
+  const id = edgeId(at.repertoireId, at.fromEpd, at.uci);
+  const edge = (await store.listEdges(at.repertoireId)).find((e) => e.id === id);
+  return edge?.note;
 }
 
 /** Local midnight: "today" follows the user's clock, not UTC. */
@@ -47,7 +87,7 @@ export function gradeFor(correct: boolean, usedHint: boolean): ReviewGrade {
 }
 
 export function createTrainingService(deps: TrainingServiceDeps): TrainingService {
-  const { store } = deps;
+  const { store, judge, guides } = deps;
   const clock = deps.now ?? Date.now;
   const scheduler = createScheduler();
 
@@ -89,27 +129,54 @@ export function createTrainingService(deps: TrainingServiceDeps): TrainingServic
     return card;
   }
 
-  async function review(
-    id: string,
-    playedSan: string,
-    opts: { now?: number; usedHint?: boolean } = {},
-  ): Promise<{ correct: boolean; expectedSan: string; grade: ReviewGrade; nextDue: number }> {
+  /** Engine verdict on a move that is not the repertoire move; undefined if illegal or the engine failed. */
+  async function judgeOther(card: TrainingCard, playedSan: string): Promise<MoveVerdict | undefined> {
+    if (!judge || !playMove(card.fromFen, playedSan)) return undefined;
+    try {
+      return await judge.judge(card.fromFen, playedSan);
+    } catch (err) {
+      log.warn('trainer.judge_failed', 'Could not check your move with the engine; counting it as wrong.', { cardId: card.id }, err);
+      return undefined;
+    }
+  }
+
+  async function review(id: string, playedSan: string, opts: { now?: number; usedHint?: boolean } = {}): Promise<ReviewOutcome> {
     const now = opts.now ?? clock();
     const card = await findCard(id);
     const correct = isExpectedMove(card, playedSan);
-    const grade = gradeFor(correct, opts.usedHint ?? false);
+    const verdict = correct ? undefined : await judgeOther(card, playedSan);
+    const playable = verdict !== undefined && isPlayable(verdict);
+    // A playable alternative is not a mistake, but the repertoire move still was not recalled.
+    const grade = playable ? 'hard' : gradeFor(correct, opts.usedHint ?? false);
     const fsrs = scheduleReview(scheduler, card.fsrs, grade, now);
     const next: TrainingCard = { ...card, fsrs };
     if (correct) delete next.missedInGameAt;
     await store.putCards([next]);
     await store.addReviewLog({ cardId: id, at: now, grade, playedSan, correct, source: 'drill' });
-    log.info('trainer.review', correct ? `Correct: ${card.expectedSan}.` : `Wrong move: expected ${card.expectedSan}, played ${playedSan}.`, {
+    const why = await explainMove(store, guides, {
+      repertoireId: card.repertoireId,
+      fromEpd: card.fromEpd,
+      san: card.expectedSan,
+      uci: card.expectedUci,
+    });
+    const message = correct
+      ? `Correct: ${card.expectedSan}.`
+      : playable
+        ? `Playable: ${playedSan} is fine, but the repertoire move is ${card.expectedSan}.`
+        : `Wrong move: expected ${card.expectedSan}, played ${playedSan}.`;
+    log.info('trainer.review', message, {
       cardId: id,
       correct,
+      playable,
       grade,
       nextDueInDays: Math.round(((fsrs.due - now) / DAY_MS) * 100) / 100,
+      ...(verdict ? { winProbLoss: Math.round(verdict.winProbLoss * 1000) / 1000 } : {}),
     });
-    return { correct, expectedSan: card.expectedSan, grade, nextDue: fsrs.due };
+    const outcome: ReviewOutcome = { correct, expectedSan: card.expectedSan, grade, nextDue: fsrs.due };
+    if (playable) outcome.playable = true;
+    if (verdict) outcome.verdict = verdict;
+    if (why) outcome.why = why;
+    return outcome;
   }
 
   async function summary(opts: { repertoireId?: string; now?: number } = {}): Promise<TrainingSummary> {

@@ -6,9 +6,19 @@ export {
   EXPLORER_MIN_GAMES,
   MIN_REPLY_SHARE,
   MAX_EXPLORER_CALLS,
+  replaceFlaggedMoves,
   type RepertoireBuilderDeps,
 } from './builder';
-export { createTrainingService, isExpectedMove, gradeFor, startOfDay, type TrainingServiceDeps } from './training';
+export {
+  createTrainingService,
+  isExpectedMove,
+  isPlayable,
+  explainMove,
+  gradeFor,
+  startOfDay,
+  type TrainingServiceDeps,
+} from './training';
+export { createPracticeService, compareOpponentMoves, pickOpponentMove, type PracticeServiceDeps } from './practice';
 export {
   INITIAL_FEN,
   epdFromFen,

@@ -10,3 +10,4 @@ export { labelMove } from './labels';
 export { moveAccuracy, gameAccuracy } from './accuracy';
 export { cpToWinProb, winProbFor, winProbWhite } from './winProb';
 export { isAbortError } from './abort';
+export { createMoveJudge, JUDGE_CACHE_SIZE, type MoveJudgeDeps } from './judge';

@@ -5,7 +5,7 @@ import { createRepertoireBuilder } from '../builder';
 import { emptyFsrsState } from '../fsrs';
 import { cardId, INITIAL_FEN } from '../tree';
 import { createTrainingService, gradeFor, isExpectedMove, startOfDay } from '../training';
-import { epdAfter, fenAfter, FakeExplorer, MemoryRepertoireStore, ScriptedEngine } from './fakes';
+import { epdAfter, fenAfter, FakeExplorer, FakeGuides, FakeJudge, MemoryRepertoireStore, ScriptedEngine } from './fakes';
 
 // Local noon, so "today" is the same day in any time zone the tests run in.
 const NOW = new Date(2026, 11, 8, 12, 0, 0).getTime();
@@ -323,5 +323,93 @@ describe('applyGameFeedback', () => {
     const { training } = await repertoire();
     const fb = await training.applyGameFeedback(game(['Nf6', 'e4']));
     expect(fb).toEqual({ gameId: 'lichess:abc', deviations: [], uncovered: [] });
+  });
+});
+
+describe('review with the engine judge and guides', () => {
+  const logs = captureLogs();
+
+  /** White repertoire 1. e4 e5 2. Nf3: cards at the start and after 1. e4 e5. */
+  async function setupJudged(opts: { guides?: boolean; judge?: boolean } = {}) {
+    const store = new MemoryRepertoireStore();
+    const builder = createRepertoireBuilder({ store, explorer: new FakeExplorer(), engine: new ScriptedEngine(), now: () => NOW, newId: () => 'rep1' });
+    const rep = await builder.createFromOpening({ name: 'Open', color: 'white', startSan: ['e4', 'e5', 'Nf3'], source: 'catalog' });
+    const judge = new FakeJudge();
+    const guides = new FakeGuides();
+    const training = createTrainingService({
+      store,
+      ...(opts.judge === false ? {} : { judge }),
+      ...(opts.guides === false ? {} : { guides }),
+      now: () => NOW,
+    });
+    const card = cardId(rep.id, epdAfter(['e4', 'e5']));
+    return { store, builder, rep, judge, guides, training, card };
+  }
+
+  it('a move the engine finds fine is playable: graded hard, not correct, with the verdict', async () => {
+    const { store, judge, training, card } = await setupJudged();
+    judge.loss('Nc3', 0.02);
+    const out = await training.review(card, 'Nc3', { now: NOW });
+    expect(out).toMatchObject({ correct: false, playable: true, grade: 'hard', expectedSan: 'Nf3' });
+    expect(out.verdict).toMatchObject({ san: 'Nc3', winProbLoss: 0.02 });
+    expect(judge.calls).toEqual([{ fen: fenAfter(['e4', 'e5']), san: 'Nc3' }]);
+    expect(store.logs.at(-1)).toMatchObject({ cardId: card, grade: 'hard', correct: false, playedSan: 'Nc3', source: 'drill' });
+    expect(logs.one('trainer.review').data).toMatchObject({ correct: false, playable: true, grade: 'hard', winProbLoss: 0.02 });
+  });
+
+  it('a move that loses at least an inaccuracy is graded again, still with the verdict', async () => {
+    const { store, judge, training, card } = await setupJudged();
+    judge.loss('Qh5', 0.05);
+    const out = await training.review(card, 'Qh5', { now: NOW });
+    expect(out).toMatchObject({ correct: false, grade: 'again' });
+    expect(out).not.toHaveProperty('playable');
+    expect(out.verdict).toMatchObject({ san: 'Qh5', winProbLoss: 0.05, label: 'inaccuracy' });
+    expect(store.logs.at(-1)).toMatchObject({ grade: 'again', correct: false });
+  });
+
+  it('the repertoire move never calls the judge', async () => {
+    const { judge, training, card } = await setupJudged();
+    const out = await training.review(card, 'Nf3', { now: NOW });
+    expect(out).toMatchObject({ correct: true, grade: 'good' });
+    expect(out).not.toHaveProperty('verdict');
+    expect(judge.calls).toHaveLength(0);
+  });
+
+  it('why comes from the guides, then falls back to the note', async () => {
+    const { builder, guides, training, card, store, rep } = await setupJudged();
+    guides.explainAt(['e4', 'e5'], 'Nf3', 'Attacks e5 and prepares castling.');
+    expect((await training.review(card, 'Nf3', { now: NOW })).why).toBe('Attacks e5 and prepares castling.');
+    expect(guides.calls.at(-1)).toEqual({ fromEpd: epdAfter(['e4', 'e5']), san: 'Nf3' });
+
+    guides.whys.clear();
+    const nf3 = [...store.edges.values()].find((e) => e.repertoireId === rep.id && e.san === 'Nf3')!;
+    await builder.setNote(nf3.id, 'Develop with tempo.');
+    expect((await training.review(card, 'Nc3', { now: NOW + MIN })).why).toBe('Develop with tempo.');
+  });
+
+  it('without guides the note is used; without either there is no why', async () => {
+    const { builder, training, card, store, rep } = await setupJudged({ guides: false });
+    expect(await training.review(card, 'Nf3', { now: NOW })).not.toHaveProperty('why');
+    const nf3 = [...store.edges.values()].find((e) => e.repertoireId === rep.id && e.san === 'Nf3')!;
+    await builder.setNote(nf3.id, 'Develop with tempo.');
+    expect((await training.review(card, 'Nf3', { now: NOW + MIN })).why).toBe('Develop with tempo.');
+  });
+
+  it('counts the move as wrong when the engine fails or there is no judge', async () => {
+    const a = await setupJudged();
+    a.judge.failWith = new Error('engine crashed');
+    expect(await a.training.review(a.card, 'Nc3', { now: NOW })).toMatchObject({ correct: false, grade: 'again' });
+    expect(logs.one('trainer.judge_failed').level).toBe('warn');
+
+    const b = await setupJudged({ judge: false });
+    const out = await b.training.review(b.card, 'Nc3', { now: NOW });
+    expect(out).toMatchObject({ correct: false, grade: 'again' });
+    expect(out).not.toHaveProperty('verdict');
+  });
+
+  it('an illegal move is wrong without asking the engine', async () => {
+    const { judge, training, card } = await setupJudged();
+    expect(await training.review(card, 'Ke3', { now: NOW })).toMatchObject({ correct: false, grade: 'again' });
+    expect(judge.calls).toHaveLength(0);
   });
 });

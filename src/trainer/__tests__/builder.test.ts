@@ -160,29 +160,80 @@ describe('createFromOpening', () => {
 });
 
 describe('createFromDetected', () => {
-  captureLogs();
+  const logs = captureLogs();
 
-  it('keeps origin, share and engine warnings and creates cards', async () => {
-    const { store, builder } = setup();
-    const raw = edgesFromSanLine('tmp', 'black', ['e4', 'e5', 'Nf3', 'd6'], 'games');
-    const line = {
-      color: 'black' as const,
-      family: 'Philidor Defense',
-      name: 'Philidor Defense',
+  function detected(color: 'white' | 'black', lines: string[][], patch: (e: RepertoireEdge) => Partial<RepertoireEdge> = () => ({})) {
+    const byId = new Map<string, RepertoireEdge>();
+    for (const l of lines) for (const e of edgesFromSanLine('tmp', color, l, 'games')) if (!byId.has(e.id)) byId.set(e.id, e);
+    return {
+      color,
+      family: 'Test',
+      name: 'Test line',
       games: 12,
       results: { games: 12, wins: 6, draws: 0, losses: 6, score: 0.5 },
-      edges: raw.map(({ id: _id, repertoireId: _r, ...e }, i) =>
-        i === 3 ? { ...e, engineWarning: { winProbLoss: 0.06, betterSan: 'Nc6' } } : i === 0 ? { ...e, share: 0.9 } : e,
-      ),
+      edges: [...byId.values()].map(({ id: _id, repertoireId: _r, ...e }) => ({ ...e, ...patch({ ...e, id: _id, repertoireId: _r }) })),
     };
+  }
+
+  it('keeps origin and share and creates cards when nothing is flagged', async () => {
+    const { store, builder } = setup();
+    const line = detected('black', [['e4', 'e5', 'Nf3', 'd6']], (e) => (e.ply === 1 ? { share: 0.9 } : {}));
     const rep = await builder.createFromDetected(line);
-    expect(rep).toMatchObject({ name: 'Philidor Defense', color: 'black', source: 'detected', startSan: [] });
+    expect(rep).toMatchObject({ name: 'Test line', color: 'black', source: 'detected', startSan: [] });
     const edges = edgesOf(store, rep.id);
     expect(edges).toHaveLength(4);
     expect(edges.every((e) => e.id.startsWith(`${rep.id}:`) && e.repertoireId === rep.id && e.origin === 'games')).toBe(true);
     expect(edgeAfter(store, rep.id, [], 'e4')?.share).toBe(0.9);
-    expect(edgeAfter(store, rep.id, ['e4', 'e5', 'Nf3'], 'd6')?.engineWarning).toEqual({ winProbLoss: 0.06, betterSan: 'Nc6' });
     expect((await store.listCards({ repertoireId: rep.id })).map((c) => c.expectedSan).sort()).toEqual(['d6', 'e5']);
+    expect(logs.entries('trainer.flagged_replaced')).toHaveLength(0);
+  });
+
+  it('replaces a flagged user move with the engine move and drops the subtree below it', async () => {
+    const { store, builder } = setup();
+    const line = detected(
+      'black',
+      [
+        ['e4', 'e5', 'Nf3', 'd6', 'd4', 'exd4', 'Nxd4', 'Nf6'],
+        ['e4', 'e5', 'Bc4', 'Nf6'],
+      ],
+      (e) => (e.san === 'd6' ? { engineWarning: { winProbLoss: 0.06, betterSan: 'Nc6' }, note: 'my habit' } : {}),
+    );
+    const rep = await builder.createFromDetected(line);
+    const edges = edgesOf(store, rep.id);
+    expect(edges.map((e) => e.san).sort()).toEqual(['Bc4', 'Nc6', 'Nf3', 'Nf6', 'e4', 'e5']);
+
+    const nc6 = edgeAfter(store, rep.id, ['e4', 'e5', 'Nf3'], 'Nc6')!;
+    expect(nc6).toMatchObject({ origin: 'engine', side: 'user', ply: 4, replacedFrom: { san: 'd6', winProbLoss: 0.06 } });
+    expect(nc6.engineWarning).toBeUndefined();
+    expect(nc6.note).toBeUndefined();
+    // The other branch is untouched.
+    expect(edgeAfter(store, rep.id, ['e4', 'e5', 'Bc4'], 'Nf6')).toMatchObject({ origin: 'games' });
+    expect(edges.filter((e) => e.replacedFrom)).toHaveLength(1);
+
+    const cards = await store.listCards({ repertoireId: rep.id });
+    expect(cards.map((c) => c.expectedSan).sort()).toEqual(['Nc6', 'Nf6', 'e5']);
+    expect(cards.find((c) => c.id === cardId(rep.id, epdAfter(['e4', 'e5', 'Nf3'])))?.expectedUci).toBe('b8c6');
+    expect(logs.one('trainer.flagged_replaced').data).toEqual({ repertoireId: rep.id, count: 1 });
+  });
+
+  it('a flag inside a dropped subtree is gone with it', async () => {
+    const { store, builder } = setup();
+    const line = detected('white', [['e4', 'e5', 'f4', 'exf4', 'Bc4']], (e) =>
+      e.san === 'f4' ? { engineWarning: { winProbLoss: 0.07, betterSan: 'Nf3' } } : e.san === 'Bc4' ? { engineWarning: { winProbLoss: 0.08, betterSan: 'Nf3' } } : {},
+    );
+    const rep = await builder.createFromDetected(line);
+    expect(edgesOf(store, rep.id).map((e) => e.san).sort()).toEqual(['Nf3', 'e4', 'e5']);
+    expect(logs.one('trainer.flagged_replaced').data).toMatchObject({ count: 1 });
+  });
+
+  it('keeps a flagged move whose suggested replacement is not legal', async () => {
+    const { store, builder } = setup();
+    const line = detected('black', [['e4', 'e5', 'Nf3', 'd6']], (e) =>
+      e.san === 'd6' ? { engineWarning: { winProbLoss: 0.06, betterSan: 'Qxh2' } } : {},
+    );
+    const rep = await builder.createFromDetected(line);
+    expect(edgeAfter(store, rep.id, ['e4', 'e5', 'Nf3'], 'd6')?.engineWarning).toBeDefined();
+    expect(logs.one('trainer.flagged_kept').level).toBe('warn');
   });
 });
 
