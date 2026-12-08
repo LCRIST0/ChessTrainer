@@ -83,7 +83,7 @@ describe('DashboardScreen', () => {
     const services = createMockServices({ plyDelayMs: 60_000 });
     renderApp(services);
     const nav = screen.getByRole('navigation', { name: 'Main' });
-    expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['Dashboard', 'Games', 'Connect', 'Log']);
+    expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['Dashboard', 'Train', 'Openings', 'Games', 'Connect', 'Log']);
     fireEvent.click(within(nav).getByRole('link', { name: 'Dashboard' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Dashboard' })).toBeInTheDocument();
     expect(location()).toBe('/dashboard');

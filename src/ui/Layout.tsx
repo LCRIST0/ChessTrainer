@@ -1,8 +1,17 @@
-import { useEffect, useRef } from 'react';
+import { Fragment, useEffect, useRef } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { getLogger } from '@/log';
 
 const log = getLogger('ui');
+
+const NAV: readonly [to: string, label: string][] = [
+  ['/dashboard', 'Dashboard'],
+  ['/train', 'Train'],
+  ['/openings', 'Openings'],
+  ['/games', 'Games'],
+  ['/', 'Connect'],
+  ['/log', 'Log'],
+];
 
 /** Logs each path once; the ref also absorbs StrictMode's double effect run. */
 function useRouteLogging() {
@@ -25,21 +34,18 @@ export function Layout() {
       <header className="app-header">
         <span className="brand">ChessTrainer</span>
         <nav aria-label="Main">
-          <NavLink to="/dashboard">Dashboard</NavLink>
-          <span aria-hidden="true" className="nav-sep">
-            ·
-          </span>
-          <NavLink to="/games">Games</NavLink>
-          <span aria-hidden="true" className="nav-sep">
-            ·
-          </span>
-          <NavLink to="/" end>
-            Connect
-          </NavLink>
-          <span aria-hidden="true" className="nav-sep">
-            ·
-          </span>
-          <NavLink to="/log">Log</NavLink>
+          {NAV.map(([to, label], i) => (
+            <Fragment key={to}>
+              {i > 0 && (
+                <span aria-hidden="true" className="nav-sep">
+                  ·
+                </span>
+              )}
+              <NavLink to={to} end={to === '/'}>
+                {label}
+              </NavLink>
+            </Fragment>
+          ))}
         </nav>
       </header>
       <main id="main" className="app-main">

@@ -5,6 +5,7 @@ import type { Site } from '@/core/types';
 import { useServices } from '../services';
 import { usePersistentUsernames } from '../hooks/usePersistentUsernames';
 import { QueuePanel } from '../components/QueuePanel';
+import { LichessTokenPanel } from '../components/LichessTokenPanel';
 import { SITE_NAMES } from '../lib/format';
 import { siteLogLink } from '../lib/logs';
 import { getLogger } from '@/log';
@@ -129,6 +130,7 @@ export function ConnectScreen() {
           </p>
         )}
       </section>
+      <LichessTokenPanel />
       <QueuePanel />
     </div>
   );
