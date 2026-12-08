@@ -1,5 +1,17 @@
-import type { Engine, EvaluateOptions, ExplorerClient, ExplorerMove, ExplorerQuery, ExplorerResult, RepertoireStore } from '@/core/contracts';
-import type { PositionEval, Repertoire, RepertoireEdge, ReviewLog, TrainingCard, UncoveredReply } from '@/core/types';
+import type {
+  Engine,
+  EvaluateOptions,
+  ExplorerClient,
+  ExplorerMove,
+  ExplorerQuery,
+  ExplorerResult,
+  GuideLibrary,
+  MoveJudge,
+  MoveVerdict,
+  RepertoireStore,
+} from '@/core/contracts';
+import type { OpeningGuide, PositionEval, Repertoire, RepertoireEdge, ReviewLog, TrainingCard, UncoveredReply } from '@/core/types';
+import { labelMove } from '@/engine/labels';
 import { epdFromFen, playMove, replaySan, INITIAL_FEN } from '../tree';
 
 /** In-memory RepertoireStore with the contract's semantics. */
@@ -154,4 +166,51 @@ export function fenAfter(line: string[]): string {
 
 export function epdAfter(line: string[]): string {
   return epdFromFen(fenAfter(line));
+}
+
+/** Judge with a scripted loss per played SAN; unscripted moves lose nothing. */
+export class FakeJudge implements MoveJudge {
+  losses = new Map<string, number>();
+  calls: { fen: string; san: string; signal?: AbortSignal }[] = [];
+  failWith?: Error;
+
+  loss(san: string, winProbLoss: number): this {
+    this.losses.set(san, winProbLoss);
+    return this;
+  }
+
+  async judge(fen: string, san: string, opts: { signal?: AbortSignal } = {}): Promise<MoveVerdict> {
+    this.calls.push({ fen, san, ...(opts.signal ? { signal: opts.signal } : {}) });
+    if (this.failWith) throw this.failWith;
+    const m = playMove(fen, san);
+    if (!m) throw new Error(`${san} is not a legal move in this position.`);
+    const winProbLoss = this.losses.get(m.san) ?? 0;
+    const ev: PositionEval = { fen: m.toFen, cp: 0, depth: 1 };
+    return { san: m.san, uci: m.uci, winProbLoss, label: labelMove(winProbLoss, m.uci), bestSan: '?', bestUci: '?', after: ev, best: ev };
+  }
+}
+
+/** Guides that explain scripted (epd, san) pairs. */
+export class FakeGuides implements GuideLibrary {
+  whys = new Map<string, string>();
+  calls: { fromEpd: string; san: string }[] = [];
+
+  explainAt(line: string[], san: string, why: string): this {
+    this.whys.set(`${epdAfter(line)}|${san}`, why);
+    return this;
+  }
+  async list(): Promise<OpeningGuide[]> {
+    return [];
+  }
+  async get(): Promise<OpeningGuide | undefined> {
+    return undefined;
+  }
+  async forRepertoire(): Promise<OpeningGuide | undefined> {
+    return undefined;
+  }
+  async explain(fromEpd: string, san: string) {
+    this.calls.push({ fromEpd, san });
+    const why = this.whys.get(`${fromEpd}|${san}`);
+    return why ? { why, guideId: 'fake-guide' } : undefined;
+  }
 }

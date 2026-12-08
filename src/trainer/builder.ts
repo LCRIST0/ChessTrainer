@@ -105,6 +105,40 @@ export function pickOpponentReplies(
   return picked;
 }
 
+/**
+ * The user wants to learn the opening, not their habits: each user move the
+ * engine flagged becomes the engine's better move. What the old move led to no
+ * longer fits the new position, so that subtree goes (transpositions reachable
+ * another way stay). Shallowest first, so a deeper flag inside a dropped
+ * subtree is simply gone.
+ */
+export function replaceFlaggedMoves(
+  rep: Pick<Repertoire, 'id' | 'color'>,
+  detected: RepertoireEdge[],
+): { edges: RepertoireEdge[]; replaced: number } {
+  let edges = [...detected];
+  let replaced = 0;
+  const flagged = detected.filter((e) => e.side === 'user' && e.engineWarning).sort((a, b) => a.ply - b.ply);
+  for (const old of flagged) {
+    if (!edges.some((e) => e.id === old.id)) continue;
+    const warning = old.engineWarning!;
+    const better = playMove(old.fromFen, warning.betterSan);
+    if (!better || better.uci === old.uci) {
+      log.warn('trainer.flagged_kept', `Kept ${old.san}: the engine's suggestion ${warning.betterSan} could not be played there.`, {
+        repertoireId: rep.id,
+        ply: old.ply,
+      });
+      continue;
+    }
+    const gone = new Set(edgesOnlyReachableThrough(edges, old.id));
+    const edge = edgeFromPlayed(rep.id, rep.color, better, 'engine', old.ply);
+    edge.replacedFrom = { san: old.san, winProbLoss: warning.winProbLoss };
+    edges = [...edges.filter((e) => !gone.has(e.id)), edge];
+    replaced++;
+  }
+  return { edges, replaced };
+}
+
 export function createRepertoireBuilder(deps: RepertoireBuilderDeps): RepertoireBuilder {
   const { store, explorer, engine } = deps;
   const now = deps.now ?? Date.now;
@@ -161,14 +195,21 @@ export function createRepertoireBuilder(deps: RepertoireBuilderDeps): Repertoire
       createdAt: t,
       updatedAt: t,
     };
-    const edges: RepertoireEdge[] = line.edges.map((e) => ({
+    const detected: RepertoireEdge[] = line.edges.map((e) => ({
       ...e,
       id: edgeId(rep.id, e.fromEpd, e.uci),
       repertoireId: rep.id,
     }));
+    const { edges, replaced } = replaceFlaggedMoves(rep, detected);
     await store.saveRepertoire(rep);
-    await store.putEdges(edges);
+    if (edges.length > 0) await store.putEdges(edges);
     const cards = await syncCards(rep, edges);
+    if (replaced > 0) {
+      log.info('trainer.flagged_replaced', `Replaced ${replaced} of your moves that the engine flagged with its better move.`, {
+        repertoireId: rep.id,
+        count: replaced,
+      });
+    }
     log.info('trainer.repertoire_created', `Created the repertoire "${rep.name}" from your games.`, {
       repertoireId: rep.id,
       source: rep.source,
