@@ -81,6 +81,16 @@ export interface GameSummary {
   decisivePhase?: GamePhase;
   /** Label counts for the app user's moves only. */
   counts: Record<MoveLabel, number>;
+  /**
+   * App user's accuracy (0..100) per phase. The opening value counts only moves
+   * after the user left known theory; a phase with no such moves is absent.
+   * Optional because analyses saved before this field existed lack it.
+   */
+  phaseAccuracy?: Partial<Record<GamePhase, number>>;
+  /** Number of the app user's moves behind each phaseAccuracy value (for weighted averages). */
+  phaseMoves?: Partial<Record<GamePhase, number>>;
+  /** Ply of the last known-theory move (game.openingPly at analysis time), 0 if none. */
+  theoryPly?: number;
 }
 
 export interface GameAnalysis {

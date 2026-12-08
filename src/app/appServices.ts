@@ -7,6 +7,7 @@ import type {
   GameRepository,
   GameSource,
   LogReader,
+  StatsService,
   SyncProgress,
   SyncResult,
   Usernames,
@@ -28,6 +29,7 @@ export interface AppDeps {
   repo: GameRepository;
   queue: AnalysisQueue;
   logs: LogReader;
+  stats: StatsService;
   sources: Partial<Record<Site, GameSource>>;
   syncSite: (args: SiteSyncArgs) => Promise<{ site: Site; newGames: number }>;
   now?: () => number;
@@ -108,5 +110,5 @@ export function createAppServices(deps: AppDeps): { services: AppServices; resum
     deps.queue.start();
   }
 
-  return { services: { repo: deps.repo, queue: deps.queue, logs: deps.logs, sync }, resumeQueue };
+  return { services: { repo: deps.repo, queue: deps.queue, logs: deps.logs, stats: deps.stats, sync }, resumeQueue };
 }

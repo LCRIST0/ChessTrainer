@@ -43,6 +43,8 @@ export function createBrowserServices(): AppServices {
     repo,
     queue,
     logs: logging.reader,
+    // Placeholder until the stats module lands (sprint 2, Agent A).
+    stats: { getDashboard: () => Promise.reject(new Error('Dashboard statistics are not built yet')) },
     sources: { lichess: new LichessSource(), chesscom: new ChessComSource() },
     syncSite: async (args) => syncSite({ ...args, openings: await getOpenings() }),
   });

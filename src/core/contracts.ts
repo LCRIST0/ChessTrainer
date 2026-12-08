@@ -2,6 +2,7 @@
 // others through these interfaces only. Owned by the lead.
 
 import type {
+  Color,
   LogEntry,
   LogLevel,
   LogScope,
@@ -183,10 +184,86 @@ export interface LogReader {
   exportJson(q?: LogQuery): Promise<string>;
 }
 
+// ---------- Dashboard statistics (Agent A implements; Agent C reads) ----------
+
+export interface StatsFilter {
+  /**
+   * 'last90': games from the last WINDOW_DAYS that pass the eligibility rules in
+   * core/rules.ts (no WINDOW_CAP: the cap only limits engine work).
+   * 'all': every imported game.
+   */
+  range: 'last90' | 'all';
+  site?: Site;
+  timeClass?: TimeClass;
+}
+
+export interface ResultCounts {
+  games: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  /** (wins + 0.5 × draws) / games, 0..1; 0 when games is 0. */
+  score: number;
+}
+
+export interface OpeningVariationStat {
+  /** Full opening name as matched, e.g. "Sicilian Defense: Najdorf Variation". */
+  name: string;
+  eco?: string;
+  results: ResultCounts;
+  /** games < MIN_PATTERN_OCCURRENCES */
+  lowConfidence: boolean;
+}
+
+export interface OpeningFamilyStat {
+  /** Text before the first ":" of the opening name, e.g. "Sicilian Defense"; "Unknown" when unnamed. */
+  family: string;
+  /** The user's color in these games. Families are listed per color. */
+  color: Color;
+  results: ResultCounts;
+  lowConfidence: boolean;
+  /** Most played first. */
+  variations: OpeningVariationStat[];
+}
+
+export interface PhaseStat {
+  phase: GamePhase;
+  /** Move-weighted accuracy over analyzed games; undefined when no moves. */
+  accuracy?: number;
+  /** User moves behind the accuracy. */
+  moves: number;
+  /** Share (0..1) of analyzed games whose first mistake or blunder fell in this phase. */
+  firstMistakeShare: number;
+}
+
+export interface DashboardStats {
+  filter: StatsFilter;
+  /** Epoch ms bounds of the games counted; `from` absent for 'all'. */
+  from?: number;
+  to: number;
+  /** Games counted in results and openings. */
+  games: number;
+  /** Games among them with a summary (phase stats are based on these). */
+  analyzedGames: number;
+  /** analyzedGames < LOW_CONFIDENCE_GAMES */
+  lowConfidence: boolean;
+  byColor: Record<Color, ResultCounts>;
+  /** Both colors; most played first. */
+  openings: OpeningFamilyStat[];
+  phases: PhaseStat[];
+  /** Average ply where known theory ended, over analyzed games with theoryPly; undefined if none. */
+  averageTheoryPly?: number;
+}
+
+export interface StatsService {
+  getDashboard(filter: StatsFilter, now?: number): Promise<DashboardStats>;
+}
+
 export interface AppServices {
   repo: GameRepository;
   queue: AnalysisQueue;
   logs: LogReader;
+  stats: StatsService;
   /** Imports new games from every site with a username, then enqueues the analyzed window. */
   sync(usernames: Usernames, onProgress?: (p: SyncProgress) => void): Promise<SyncResult>;
 }

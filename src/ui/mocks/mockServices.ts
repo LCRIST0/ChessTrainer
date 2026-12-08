@@ -313,6 +313,8 @@ export function createMockServices(options: MockServicesOptions = {}): MockServi
     repo,
     queue,
     logs,
+    // Placeholder until Agent C adds mock dashboard statistics.
+    stats: { getDashboard: () => Promise.reject(new Error('Mock statistics are not built yet')) },
     sync,
     completeAnalysis: finish,
   };
