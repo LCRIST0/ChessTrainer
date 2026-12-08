@@ -14,7 +14,12 @@ import { getLogger, startLogging } from '@/log';
 import { createAppServices } from './appServices';
 import { backfillSummaries } from './backfill';
 import { createStatsService } from '@/stats';
-import { notBuilt } from '@/core/notBuilt';
+import { createOpeningCatalog } from '@/import/catalog';
+import { createExplorerClient } from '@/import/explorer';
+import { DexieExplorerCache } from '@/storage/explorerCache';
+import { DexieRepertoireStore } from '@/storage/repertoireStore';
+import { createDiscovery } from '@/discovery';
+import { createRepertoireBuilder, createTrainingService } from '@/trainer';
 
 export function createBrowserServices(): AppServices {
   // Logging first, so everything below can be traced.
@@ -42,18 +47,34 @@ export function createBrowserServices(): AppServices {
     return openings;
   };
 
+  const catalog = createOpeningCatalog();
+  const explorer = createExplorerClient({ cache: new DexieExplorerCache(db) });
+  const repertoires = new DexieRepertoireStore(db);
+  const training = createTrainingService({ store: repertoires });
+
+  // Each analyzed game is compared with the user's repertoires: moves that left
+  // the repertoire make their cards due, uncovered replies become suggestions.
+  queue.onGameAnalyzed((analysis) => {
+    void repo
+      .getGame(analysis.gameId)
+      .then((game) => (game ? training.applyGameFeedback(game) : undefined))
+      .catch((err: unknown) => {
+        getLogger('app').error('trainer.feedback_failed', 'Could not compare a game with the repertoire', { gameId: analysis.gameId }, err);
+      });
+  });
+
   const { services, resumeQueue } = createAppServices({
     repo,
     queue,
     logs: logging.reader,
     stats: createStatsService(repo),
-    // Placeholders until Phase 3 modules land.
-    catalog: notBuilt('catalog'),
-    explorer: notBuilt('explorer'),
-    repertoires: notBuilt('repertoires'),
-    discovery: notBuilt('discovery'),
-    builder: notBuilt('builder'),
-    training: notBuilt('training'),
+    catalog,
+    explorer,
+    repertoires,
+    discovery: createDiscovery({ repo, catalog, openings: loadDefaultOpeningLookup }),
+    // Its own engine, so building lines does not wait behind the analysis queue.
+    builder: createRepertoireBuilder({ store: repertoires, explorer, engine: createBrowserEngine() }),
+    training,
     sources: { lichess: new LichessSource(), chesscom: new ChessComSource() },
     syncSite: async (args) => syncSite({ ...args, openings: await getOpenings() }),
   });
