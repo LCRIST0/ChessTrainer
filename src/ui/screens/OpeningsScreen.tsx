@@ -135,6 +135,7 @@ function LineCard({ line, busy, onTrain }: { line: DetectedLine; busy: boolean; 
     const text = warningText(e);
     return text ? [text] : [];
   });
+  const label = warnings.length > 0 ? `Train this line (fixes ${warnings.length} ${warnings.length === 1 ? 'move' : 'moves'})` : 'Train this line';
   return (
     <li className="line-card">
       <div className="line-head">
@@ -154,8 +155,14 @@ function LineCard({ line, busy, onTrain }: { line: DetectedLine; busy: boolean; 
           {w}
         </p>
       ))}
-      <button type="button" onClick={onTrain} disabled={busy} aria-label={`Train this line: ${title} as ${COLOR_NAMES[line.color]}`}>
-        {busy ? 'Creating…' : 'Train this line'}
+      {warnings.length > 0 && (
+        <p className="muted fix-note">
+          Training this line replaces {warnings.length === 1 ? 'the flagged move' : `the ${warnings.length} flagged moves`} with the
+          engine’s better move. The repertoire shows what changed.
+        </p>
+      )}
+      <button type="button" onClick={onTrain} disabled={busy} aria-label={`${label}: ${title} as ${COLOR_NAMES[line.color]}`}>
+        {busy ? 'Creating…' : label}
       </button>
     </li>
   );

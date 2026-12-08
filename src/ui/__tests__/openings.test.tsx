@@ -8,7 +8,7 @@ import { renderApp } from '../test-utils';
 const location = () => screen.getByTestId('location').textContent;
 
 function make(over = {}): MockServices {
-  return createMockServices({ plyDelayMs: 60_000, explorerDelayMs: 0, ...over });
+  return createMockServices({ plyDelayMs: 60_000, explorerDelayMs: 0, judgeDelayMs: 0, ...over });
 }
 
 async function open(services: MockServices) {
@@ -61,8 +61,8 @@ describe('OpeningsScreen', () => {
     await open(services);
     const mine = screen.getByRole('region', { name: 'My repertoires' });
     expect(await within(mine).findByRole('link', { name: 'Caro-Kann Defense: Advance Variation' })).toBeInTheDocument();
-    expect(within(mine).getAllByText(/\d+ cards/)).toHaveLength(2);
-    expect(within(mine).getAllByText(/\d+ due/)).toHaveLength(2);
+    expect(within(mine).getAllByText(/\d+ cards/)).toHaveLength(3);
+    expect(within(mine).getAllByText(/\d+ due/)).toHaveLength(3);
 
     const lines = screen.getByRole('region', { name: 'Your lines' });
     expect(await within(lines).findByRole('region', { name: 'As White' })).toBeInTheDocument();
@@ -87,6 +87,8 @@ describe('OpeningsScreen', () => {
     expect(within(black).getByText('You usually play 4...Bf5?! here; the engine prefers 4...Nd7 (−8%)')).toBeInTheDocument();
     expect(within(black).getByText('1. e4 c6 2. d4 d5 3. Nc3 dxe4 4. Nxe4 Bf5')).toBeInTheDocument();
     expect(within(black).getByText(/12 games · score 46%/)).toBeInTheDocument();
+    expect(within(black).getByText(/Training this line replaces the flagged move with the engine’s better move/)).toBeInTheDocument();
+    expect(within(black).getByRole('button', { name: /^Train this line \(fixes 1 move\): Caro-Kann/ })).toHaveTextContent('Train this line (fixes 1 move)');
     expect(within(screen.getByRole('region', { name: 'As White' })).getByText(/Not enough games as White/)).toBeInTheDocument();
   });
 
@@ -95,8 +97,12 @@ describe('OpeningsScreen', () => {
     vi.spyOn(services.discovery, 'detectFromGames').mockImplementation(async (color) => (color === 'black' ? [caroLine()] : []));
     const create = vi.spyOn(services.builder, 'createFromDetected');
     await open(services);
-    fireEvent.click(await screen.findByRole('button', { name: /^Train this line: Caro-Kann/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Train this line \(fixes 1 move\): Caro-Kann/ }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Caro-Kann Defense: Classical Variation' })).toBeInTheDocument();
+    // It opens on Learn, which says what was fixed.
+    expect(screen.getByRole('tab', { name: 'Learn' })).toHaveAttribute('aria-selected', 'true');
+    const changes = await screen.findByRole('region', { name: 'What changed from your games' });
+    expect(changes).toHaveTextContent('You usually played 4…Bf5 here (−8% per the engine); this repertoire uses 4…Nd7.');
     expect(create).toHaveBeenCalledWith(caroLine());
     expect(location()).toMatch(/^\/openings\/rep\d+$/);
     const [logged] = await services.logs.query({ text: 'ui.repertoire_created' });
@@ -161,6 +167,6 @@ describe('OpeningsScreen', () => {
     fireEvent.click(within(mine).getByRole('button', { name: 'Yes, delete' }));
     await waitFor(() => expect(within(mine).queryByRole('link', { name: 'Caro-Kann Defense: Advance Variation' })).not.toBeInTheDocument());
     expect(remove).toHaveBeenCalledTimes(1);
-    expect(within(mine).getAllByRole('listitem')).toHaveLength(1);
+    expect(within(mine).getAllByRole('listitem')).toHaveLength(2);
   });
 });

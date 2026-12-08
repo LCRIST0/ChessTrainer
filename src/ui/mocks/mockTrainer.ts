@@ -21,6 +21,9 @@ import type {
   ExplorerResult,
   GameFeedback,
   GameRepository,
+  GuideLibrary,
+  MoveJudge,
+  MoveVerdict,
   OpeningCatalog,
   OpeningSuggestion,
   RepertoireBuilder,
@@ -53,8 +56,10 @@ export interface TrainerMockOptions {
   explorerDelayMs?: number;
   /** Pretend a Lichess token is already saved. */
   token?: string | null;
-  /** Start with two repertoires, some cards studied and one missed in a game. */
+  /** Start with three repertoires, some cards studied and one missed in a game. */
   seed?: boolean;
+  /** Used by reviews to judge a non-repertoire move and explain the repertoire move. */
+  learn?: { judge: MoveJudge; guides: GuideLibrary };
 }
 
 export interface TrainerMocks {
@@ -66,6 +71,8 @@ export interface TrainerMocks {
   training: TrainingService;
   /** Resolves once the seed data is in place. */
   ready: Promise<void>;
+  /** What a replaced repertoire move lost, so the mock judge agrees with the repertoire's own record. */
+  knownLoss(fromEpd: string, san: string): { winProbLoss: number; bestSan: string } | undefined;
 }
 
 /** Mock tokens look like real Lichess personal tokens. */
@@ -149,6 +156,11 @@ function theoryMoves(): Map<string, Map<string, number>> {
     }
   }
   return catalogNext;
+}
+
+/** Known theory moves at a position with how many lines use them, for the mock engine judge. */
+export function theoryAt(epd: string): ReadonlyMap<string, number> | undefined {
+  return theoryMoves().get(epd);
 }
 
 /** Deterministic, plausible explorer answer: theory first, a steep popularity curve, fewer games deeper in. */
@@ -488,6 +500,24 @@ type QueryFn = (q: ExplorerQuery, signal?: AbortSignal) => Promise<ExplorerResul
 
 let repCounter = 0;
 
+/** A flagged move from the user's games becomes the engine's better move, remembering what it replaced. */
+function replaceFlagged(edge: RepertoireEdge): RepertoireEdge {
+  const warning = edge.engineWarning;
+  if (edge.side !== 'user' || !warning) return edge;
+  const better = playTyped(edge.fromFen, warning.betterSan);
+  if (!better) return edge;
+  const { engineWarning: _resolved, ...rest } = edge;
+  return {
+    ...rest,
+    id: `${edge.repertoireId}:${edge.fromEpd}:${better.uci}`,
+    san: better.san,
+    uci: better.uci,
+    toEpd: epdOf(better.fen),
+    origin: 'engine',
+    replacedFrom: { san: edge.san, winProbLoss: warning.winProbLoss },
+  };
+}
+
 function createBuilder(t: Tables, query: QueryFn): RepertoireBuilder {
   const edgesOf = (repId: string) => [...t.edges.values()].filter((e) => e.repertoireId === repId);
 
@@ -584,9 +614,10 @@ function createBuilder(t: Tables, query: QueryFn): RepertoireBuilder {
     async createFromDetected(line, name) {
       const rep = newRep(name ?? line.name ?? line.family, line.color, [], 'detected');
       for (const e of line.edges) {
-        const edge: RepertoireEdge = { ...e, id: `${rep.id}:${e.fromEpd}:${e.uci}`, repertoireId: rep.id };
+        const edge = replaceFlagged({ ...e, id: `${rep.id}:${e.fromEpd}:${e.uci}`, repertoireId: rep.id });
         t.edges.set(edge.id, edge);
       }
+      // The moves that followed a replaced move are no longer reachable; sync drops them.
       sync(rep.id);
       return t.reps.get(rep.id)!;
     },
@@ -730,7 +761,7 @@ function schedule(prev: FsrsState, grade: ReviewGrade, now: number): FsrsState {
   return { ...base, state: 2, scheduledDays: days, stability: days, due: now + days * DAY_MS };
 }
 
-function createTraining(t: Tables): TrainingService {
+function createTraining(t: Tables, learn?: TrainerMockOptions['learn']): TrainingService {
   /** Card id → when it was first reviewed, for the daily new-card cap. */
   const introduced = new Map<string, number>();
 
@@ -757,14 +788,27 @@ function createTraining(t: Tables): TrainingService {
       const card = t.cards.get(cardId);
       if (!card) throw new Error('This card no longer exists.');
       const correct = sameSan(playedSan, card.expectedSan);
-      const grade: ReviewGrade = !correct ? 'again' : opts.usedHint ? 'hard' : 'good';
+      let verdict: MoveVerdict | undefined;
+      if (!correct && learn) verdict = await learn.judge.judge(card.fromFen, playedSan);
+      const playable = verdict !== undefined && verdict.winProbLoss < LABEL_THRESHOLDS.inaccuracy;
+      const grade: ReviewGrade = playable ? 'hard' : !correct ? 'again' : opts.usedHint ? 'hard' : 'good';
+      const edge = [...t.edges.values()].find((e) => e.repertoireId === card.repertoireId && e.fromEpd === card.fromEpd && e.side === 'user');
+      const why = (await learn?.guides.explain(card.fromEpd, card.expectedSan))?.why ?? edge?.note;
       if (card.fsrs.state === 0 && !introduced.has(cardId)) introduced.set(cardId, now);
       const fsrs = schedule(card.fsrs, grade, now);
       const next: TrainingCard = { ...card, fsrs };
       if (correct) delete next.missedInGameAt;
       t.cards.set(cardId, next);
       t.logs.push({ id: t.logs.length + 1, cardId, at: now, grade, playedSan, correct, source: 'drill' });
-      return { correct, expectedSan: card.expectedSan, grade, nextDue: fsrs.due };
+      return {
+        correct,
+        expectedSan: card.expectedSan,
+        grade,
+        nextDue: fsrs.due,
+        ...(playable ? { playable } : {}),
+        ...(verdict ? { verdict } : {}),
+        ...(why ? { why } : {}),
+      };
     },
     async summary(opts = {}): Promise<TrainingSummary> {
       const now = opts.now ?? Date.now();
@@ -840,8 +884,17 @@ function gated<T extends object>(service: T, ready: Promise<void>): T {
   });
 }
 
+const nextMacrotask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
 async function seedDemo(t: Tables, discovery: RepertoireDiscovery, now: number): Promise<void> {
-  const builder = createBuilder(t, async (q) => fakeExplorerAnswer(q, now));
+  // The fake explorer answers synchronously; yielding now and then keeps the page
+  // (and tests that run while the demo seeds) responsive.
+  let calls = 0;
+  const builder = createBuilder(t, async (q) => {
+    calls += 1;
+    if (calls % 8 === 0) await nextMacrotask();
+    return fakeExplorerAnswer(q, now);
+  });
   const store = createStore(t);
 
   const caro = findOpening('Caro-Kann Defense: Advance Variation');
@@ -859,6 +912,14 @@ async function seedDemo(t: Tables, discovery: RepertoireDiscovery, now: number):
   });
   const c6 = [...t.edges.values()].find((e) => e.repertoireId === black.id && e.side === 'user' && e.ply === 2);
   if (c6) t.edges.set(c6.id, { ...c6, note: 'Prepares ...d5 with a pawn ready to back it up.' });
+
+  // A Black line from the user's games with flagged moves: they are replaced by
+  // the engine's move, and there is no written guide for it.
+  const flagged = (await discovery.detectFromGames('black')).find((l) => l.edges.some((e) => e.engineWarning));
+  if (flagged) {
+    const fixed = await builder.createFromDetected(flagged);
+    await builder.extend(fixed.id, { rating: 1500, timeClass: 'blitz', maxMoves: 6 });
+  }
 
   const [mainWhite] = await discovery.detectFromGames('white');
   if (!mainWhite) return;
@@ -895,7 +956,15 @@ export function createTrainerMocks(options: TrainerMockOptions): TrainerMocks {
     repertoires: gated(createStore(t), ready),
     discovery: gated(discovery, ready),
     builder: gated(createBuilder(t, (q, signal) => explorer.query(q, signal)), ready),
-    training: gated(createTraining(t), ready),
+    training: gated(createTraining(t, options.learn), ready),
     ready,
+    knownLoss(fromEpd, san) {
+      for (const e of t.edges.values()) {
+        if (e.fromEpd === fromEpd && e.replacedFrom && sameSan(e.replacedFrom.san, san)) {
+          return { winProbLoss: e.replacedFrom.winProbLoss, bestSan: e.san };
+        }
+      }
+      return undefined;
+    },
   };
 }

@@ -1,6 +1,5 @@
 import { DAY_MS, WINDOW_CAP, WINDOW_DAYS } from '@/core/constants';
 import { currentRatingsFrom, isEligible } from '@/core/rules';
-import { notBuilt } from '@/core/notBuilt';
 import type {
   AnalysisQueue,
   AppServices,
@@ -12,7 +11,7 @@ import type {
   SyncResult,
   Usernames,
 } from '@/core/contracts';
-import type { Game, GameAnalysis, GameSummary, QueueEntry, Site, SyncState } from '@/core/types';
+import type { Game, GameAnalysis, GameSummary, OpeningGuide, QueueEntry, Site, SyncState } from '@/core/types';
 import { GAME_FIXTURES, type GameFixture } from './fixtures';
 import { DEMO_GAMES } from './demoGames';
 import { computeDashboard } from './mockStats';
@@ -20,7 +19,9 @@ import { buildAnalysis, buildGame } from './buildFixtures';
 import { configureLogging, getLogger, sessionId } from '@/log';
 import { MockLogStore } from './mockLogs';
 import { buildDemoLog } from './logFixtures';
-import { createTrainerMocks } from './mockTrainer';
+import { createTrainerMocks, type TrainerMocks } from './mockTrainer';
+import { createMockGuides, createMockJudge, createMockPractice } from './mockLearn';
+import { MOCK_GUIDES } from './mockGuides';
 
 const syncLog = getLogger('sync');
 const queueLog = getLogger('queue');
@@ -37,8 +38,12 @@ export interface MockServicesOptions {
   fixtures?: readonly GameFixture[];
   /** Seed the demo log with a sample session. Default true. */
   seedLogs?: boolean;
-  /** Start with two repertoires and cards to train. Default true. */
+  /** Start with three repertoires and cards to train. Default true. */
   seedRepertoires?: boolean;
+  /** Written guides; default the Caro-Kann (Black) and Italian (White) guides. */
+  guides?: readonly OpeningGuide[];
+  /** Simulated engine time per judged move. Default 300 ms. */
+  judgeDelayMs?: number;
   /** Pretend a Lichess token is saved. Default none, so Connect shows the token flow. */
   explorerToken?: string | null;
   /** Simulated explorer latency per request. Default 40 ms. */
@@ -330,13 +335,20 @@ export function createMockServices(options: MockServicesOptions = {}): MockServi
     },
   };
 
+  const guides = createMockGuides(options.guides ?? MOCK_GUIDES);
+  // The judge asks the trainer about replaced moves, and the trainer's reviews use the judge.
+  let trainerRef: TrainerMocks | undefined;
+  const judge = createMockJudge(options.judgeDelayMs ?? 300, (epd, san) => trainerRef?.knownLoss(epd, san));
   const trainer = createTrainerMocks({
     repo,
     now,
     explorerDelayMs: options.explorerDelayMs ?? 40,
     token: options.explorerToken ?? null,
     seed: options.seedRepertoires !== false,
+    learn: { judge, guides },
   });
+  trainerRef = trainer;
+  const practice = createMockPractice({ store: trainer.repertoires, guides, judge });
 
   const logs = new MockLogStore(sessionId());
   if (options.seedLogs !== false) logs.seed(buildDemoLog(now, logs.sessionId));
@@ -354,10 +366,9 @@ export function createMockServices(options: MockServicesOptions = {}): MockServi
     discovery: trainer.discovery,
     builder: trainer.builder,
     training: trainer.training,
-    // Placeholders until Agent C adds Learn/Practice mocks.
-    guides: notBuilt('guides'),
-    judge: notBuilt('judge'),
-    practice: notBuilt('practice'),
+    guides,
+    judge,
+    practice,
     sync,
     completeAnalysis: finish,
     trainerReady: trainer.ready,

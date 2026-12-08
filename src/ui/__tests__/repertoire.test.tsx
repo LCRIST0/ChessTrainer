@@ -5,11 +5,12 @@ import { defaultTimeClass, ratingFor } from '../lib/openings';
 import { renderApp } from '../test-utils';
 
 function make(over = {}): MockServices {
-  return createMockServices({ plyDelayMs: 60_000, explorerDelayMs: 0, ...over });
+  return createMockServices({ plyDelayMs: 60_000, explorerDelayMs: 0, judgeDelayMs: 0, ...over });
 }
 
+/** Opens the Edit tab, where the tree editor lives. */
 async function openRep(services: MockServices, id: string) {
-  renderApp(services, `/openings/${id}`);
+  renderApp(services, `/openings/${id}?tab=edit`);
   await screen.findByRole('region', { name: 'Moves' });
 }
 
@@ -35,7 +36,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('RepertoireScreen', () => {
+describe('RepertoireScreen: Edit tab', () => {
   it('opens at the end of the named line and selects positions from the tree', async () => {
     const services = make();
     await openRep(services, await seededId(services, /Caro-Kann/));
@@ -103,9 +104,10 @@ describe('RepertoireScreen', () => {
     const build = screen.getByRole('region', { name: 'Build lines' });
     fireEvent.change(within(build).getByLabelText('Time control'), { target: { value: 'rapid' } });
     fireEvent.click(within(build).getByRole('button', { name: 'Build lines' }));
-    expect(await within(build).findByText(/^Added \d+ moves \(\d+ explorer requests\)\.$/, {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(await within(build).findByText(/^Added \d+ moves \(\d+ explorer requests\)\.$/, {}, { timeout: 12_000 })).toBeInTheDocument();
     expect(tree().getAllByRole('button', { name: /, your move$/ }).length).toBeGreaterThan(4);
-  });
+    // A full build is CPU-bound; under a parallel test run it can pass the default 5 s.
+  }, 15_000);
 
   it('rejects an out-of-range rating', async () => {
     const { services, id } = await freshCaro({ explorerToken: 'lip_test1234' });
