@@ -9,7 +9,7 @@ import { syncSite } from '@/import/sync';
 import { createDatabase } from '@/storage/db';
 import { DexieGameRepository } from '@/storage/gameRepository';
 import { DexieQueueStore } from '@/storage/queueStore';
-import { GameAnalyzer, PersistentAnalysisQueue, classifyPhase, createBrowserEngine } from '@/engine';
+import { GameAnalyzer, PersistentAnalysisQueue, classifyPhase, createBrowserEngine, createMoveJudge } from '@/engine';
 import { getLogger, startLogging } from '@/log';
 import { createAppServices } from './appServices';
 import { backfillSummaries } from './backfill';
@@ -19,8 +19,8 @@ import { createExplorerClient } from '@/import/explorer';
 import { DexieExplorerCache } from '@/storage/explorerCache';
 import { DexieRepertoireStore } from '@/storage/repertoireStore';
 import { createDiscovery } from '@/discovery';
-import { createRepertoireBuilder, createTrainingService } from '@/trainer';
-import { notBuilt } from '@/core/notBuilt';
+import { createPracticeService, createRepertoireBuilder, createTrainingService } from '@/trainer';
+import { createGuideLibrary } from '@/guides/library';
 
 export function createBrowserServices(): AppServices {
   // Logging first, so everything below can be traced.
@@ -51,7 +51,13 @@ export function createBrowserServices(): AppServices {
   const catalog = createOpeningCatalog();
   const explorer = createExplorerClient({ cache: new DexieExplorerCache(db) });
   const repertoires = new DexieRepertoireStore(db);
-  const training = createTrainingService({ store: repertoires });
+  const guides = createGuideLibrary();
+  // One engine for the trainer (builder + move judge), separate from the analysis
+  // queue, so Practice and Review answers never wait behind game analysis.
+  const trainerEngine = createBrowserEngine();
+  const judge = createMoveJudge({ engine: trainerEngine });
+  const training = createTrainingService({ store: repertoires, judge, guides });
+  const practice = createPracticeService({ store: repertoires, judge, guides });
 
   // Each analyzed game is compared with the user's repertoires: moves that left
   // the repertoire make their cards due, uncovered replies become suggestions.
@@ -73,13 +79,11 @@ export function createBrowserServices(): AppServices {
     explorer,
     repertoires,
     discovery: createDiscovery({ repo, catalog, openings: loadDefaultOpeningLookup }),
-    // Its own engine, so building lines does not wait behind the analysis queue.
-    builder: createRepertoireBuilder({ store: repertoires, explorer, engine: createBrowserEngine() }),
+    builder: createRepertoireBuilder({ store: repertoires, explorer, engine: trainerEngine }),
     training,
-    // Placeholders until the Learn/Practice modules land.
-    guides: notBuilt('guides'),
-    judge: notBuilt('judge'),
-    practice: notBuilt('practice'),
+    guides,
+    judge,
+    practice,
     sources: { lichess: new LichessSource(), chesscom: new ChessComSource() },
     syncSite: async (args) => syncSite({ ...args, openings: await getOpenings() }),
   });
