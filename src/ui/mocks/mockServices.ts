@@ -4,6 +4,7 @@ import type {
   AnalysisQueue,
   AppServices,
   GameFilter,
+  StatsService,
   GameRepository,
   QueueProgress,
   SyncProgress,
@@ -12,6 +13,8 @@ import type {
 } from '@/core/contracts';
 import type { Game, GameAnalysis, GameSummary, QueueEntry, Site, SyncState } from '@/core/types';
 import { GAME_FIXTURES, type GameFixture } from './fixtures';
+import { DEMO_GAMES } from './demoGames';
+import { computeDashboard } from './mockStats';
 import { buildAnalysis, buildGame } from './buildFixtures';
 import { configureLogging, getLogger, sessionId } from '@/log';
 import { MockLogStore } from './mockLogs';
@@ -28,7 +31,7 @@ export interface MockServicesOptions {
   plyDelayMs?: number;
   /** Milliseconds per simulated import step. */
   syncStepMs?: number;
-  /** Override the fixture set, e.g. [] for an empty archive. */
+  /** Override the fixture set, e.g. [] for an empty archive. Defaults to DEMO_FIXTURES. */
   fixtures?: readonly GameFixture[];
   /** Seed the demo log with a sample session. Default true. */
   seedLogs?: boolean;
@@ -38,6 +41,9 @@ export interface MockServices extends AppServices {
   /** Test hook: finish the given game's analysis immediately. */
   completeAnalysis(gameId: string): void;
 }
+
+/** Hand-written reference games plus generated volume, so the demo looks like a real archive. */
+export const DEMO_FIXTURES: readonly GameFixture[] = [...GAME_FIXTURES, ...DEMO_GAMES];
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -134,7 +140,7 @@ export function createMockServices(options: MockServicesOptions = {}): MockServi
   const repo = createRepo(() => now);
   const fixtures = new Map<string, GameFixture>();
 
-  for (const f of options.fixtures ?? GAME_FIXTURES) {
+  for (const f of options.fixtures ?? DEMO_FIXTURES) {
     const game = buildGame(f, now);
     fixtures.set(game.id, f);
     repo.games.set(game.id, game);
@@ -304,6 +310,13 @@ export function createMockServices(options: MockServicesOptions = {}): MockServi
     return result;
   };
 
+  const stats: StatsService = {
+    async getDashboard(filter, at = now) {
+      const games = await repo.listGames();
+      return computeDashboard(games, await repo.listSummaries(games.map((g) => g.id)), filter, at);
+    },
+  };
+
   const logs = new MockLogStore(sessionId());
   if (options.seedLogs !== false) logs.seed(buildDemoLog(now, logs.sessionId));
   configureLogging({ sinks: [logs] });
@@ -313,8 +326,7 @@ export function createMockServices(options: MockServicesOptions = {}): MockServi
     repo,
     queue,
     logs,
-    // Placeholder until Agent C adds mock dashboard statistics.
-    stats: { getDashboard: () => Promise.reject(new Error('Mock statistics are not built yet')) },
+    stats,
     sync,
     completeAnalysis: finish,
   };

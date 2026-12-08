@@ -9,6 +9,8 @@ export interface EvalAnchor {
   ply: number;
   cp?: number;
   mate?: number;
+  /** Change from the previous eval in centipawns, White's view (for generated games). */
+  swing?: number;
 }
 
 export type FixtureAnalysis = 'full' | 'summary-only' | 'none';

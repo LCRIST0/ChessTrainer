@@ -1,6 +1,5 @@
 import { fireEvent, screen, within } from '@testing-library/react';
-import { createMockServices } from '../mocks/mockServices';
-import { GAME_FIXTURES } from '../mocks/fixtures';
+import { DEMO_FIXTURES, createMockServices } from '../mocks/mockServices';
 import { renderApp } from '../test-utils';
 
 const rows = () => screen.getAllByRole('row').slice(1); // drop header row
@@ -15,10 +14,10 @@ async function openGames() {
 describe('GamesScreen', () => {
   it('lists every game newest first with counts', async () => {
     await openGames();
-    expect(rows()).toHaveLength(GAME_FIXTURES.length);
-    const summary = `Showing ${GAME_FIXTURES.length} of ${GAME_FIXTURES.length} games`;
+    expect(rows()).toHaveLength(DEMO_FIXTURES.length);
+    const summary = `Showing ${DEMO_FIXTURES.length} of ${DEMO_FIXTURES.length} games`;
     expect(screen.getByText(new RegExp(summary))).toBeInTheDocument();
-    const inWindow = GAME_FIXTURES.filter((f) => f.daysAgo <= 90).length;
+    const inWindow = DEMO_FIXTURES.filter((f) => f.daysAgo <= 90).length;
     expect(screen.getByText(new RegExp(`${inWindow} in the analyzed window`))).toBeInTheDocument();
     // Newest fixture (1 day ago) first, oldest (150 days) last.
     expect(within(rows()[0]!).getByRole('link')).toHaveTextContent('pawnstorm_91');
@@ -38,7 +37,7 @@ describe('GamesScreen', () => {
 
   it('filters by site, time class and result', async () => {
     await openGames();
-    const count = (pred: (f: (typeof GAME_FIXTURES)[number]) => boolean) => GAME_FIXTURES.filter(pred).length;
+    const count = (pred: (f: (typeof DEMO_FIXTURES)[number]) => boolean) => DEMO_FIXTURES.filter(pred).length;
 
     fireEvent.change(screen.getByLabelText('Site'), { target: { value: 'chesscom' } });
     expect(rows()).toHaveLength(count((f) => f.site === 'chesscom'));
