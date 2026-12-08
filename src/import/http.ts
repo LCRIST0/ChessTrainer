@@ -113,6 +113,11 @@ export interface RequestSpec {
   step: string;
   /** Set when a 404 means this account does not exist. */
   username?: string;
+  /**
+   * Level of the final http.failed entry. Callers that recover from the failure
+   * (a cached answer) or log their own user-facing error pass 'warn'.
+   */
+  failureLevel?: 'error' | 'warn';
 }
 
 type Outcome =
@@ -160,7 +165,7 @@ export async function request(client: HttpClient, spec: RequestSpec): Promise<Re
     const hint = failureHint(outcome, online);
     if (!isRetryable(outcome) || attempt >= policy.attempts) {
       const error = failureError(label, spec, outcome, hint, attempt);
-      log.error(
+      log[spec.failureLevel ?? 'error'](
         'http.failed',
         `${label}: could not ${spec.step}.`,
         { site, url, attempts: attempt, ms: Math.round(client.clock() - started), online, hint },
