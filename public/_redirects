@@ -1,0 +1,3 @@
+# Single-page app: serve index.html for client routes such as /games/123.
+# Existing files (assets, engine) are served first.
+/*  /index.html  200

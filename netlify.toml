@@ -1,0 +1,8 @@
+# Netlify build settings. Headers and redirects live in public/_headers and
+# public/_redirects so Cloudflare Pages can use the same files.
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "22"

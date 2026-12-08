@@ -27,14 +27,24 @@ npm run build && npm run preview
 
 ## Hosting
 
-The multi-threaded engine needs these response headers on every page:
+Static site: `npm run build` → `dist/`. Config for three hosts is in the repo:
+
+| Host | Config | Setup |
+| --- | --- | --- |
+| Netlify | `netlify.toml`, `public/_headers`, `public/_redirects` | Import the GitHub repo; settings are read from `netlify.toml` |
+| Cloudflare Pages | `public/_headers`, `public/_redirects` | Build command `npm run build`, output `dist`, env `NODE_VERSION=22` |
+| Vercel | `vercel.json` | Import the GitHub repo; framework preset Vite |
+
+Every response must carry these headers, or the app falls back to the slower
+single-threaded engine:
 
 ```
 Cross-Origin-Opener-Policy: same-origin
 Cross-Origin-Embedder-Policy: require-corp
 ```
 
-Without them the app falls back to the single-threaded engine (slower, still works).
+Check after deploying: open the site, then **Log** → the `app.start` entry shows
+`crossOriginIsolated: true`, and `engine.starting` shows the threaded build.
 
 ## Layout
 
