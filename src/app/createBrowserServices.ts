@@ -13,6 +13,7 @@ import { GameAnalyzer, PersistentAnalysisQueue, classifyPhase, createBrowserEngi
 import { getLogger, startLogging } from '@/log';
 import { createAppServices } from './appServices';
 import { backfillSummaries } from './backfill';
+import { createStatsService } from '@/stats';
 
 export function createBrowserServices(): AppServices {
   // Logging first, so everything below can be traced.
@@ -44,8 +45,7 @@ export function createBrowserServices(): AppServices {
     repo,
     queue,
     logs: logging.reader,
-    // Placeholder until the stats module lands (sprint 2, Agent A).
-    stats: { getDashboard: () => Promise.reject(new Error('Dashboard statistics are not built yet')) },
+    stats: createStatsService(repo),
     sources: { lichess: new LichessSource(), chesscom: new ChessComSource() },
     syncSite: async (args) => syncSite({ ...args, openings: await getOpenings() }),
   });
