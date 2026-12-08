@@ -13,7 +13,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "build:openings": "node scripts/build-openings.mjs",
-    "copy:engine": "node scripts/copy-engine.mjs"
+    "copy:engine": "node scripts/copy-engine.mjs",
+    "app": "npm run copy:engine && vite build && vite preview --port 5173 --strictPort --open"
   },
   "dependencies": {
     "chess.js": "^1.4.0",

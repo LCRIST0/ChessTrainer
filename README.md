@@ -4,18 +4,28 @@ Browser app that imports your Lichess and Chess.com games, analyzes them with
 Stockfish on your own device, and shows where you lose. Scope document:
 https://claude.ai/artifact/D368otZs66Q7SpP9KKa2GV
 
-## Run locally
+## Run it (Windows)
 
-Requires Node 20+.
+Double-click **`ChessTrainer.bat`**. The first run installs dependencies; after
+that it builds the app, starts it at http://localhost:5173 and opens your browser.
+Keep the window open while you use the app; close it to stop.
+
+Shortcut: right-click `ChessTrainer.bat` → **Send to** → **Desktop (create shortcut)**.
+
+Same thing from a terminal on any OS: `npm install` once, then `npm run app`.
+
+**Keep port 5173.** Your games are stored in the browser per address
+(`localhost:5173`). A different port shows an empty app until you sync again.
+
+## Develop
 
 ```bash
 npm install
-npm run dev          # http://localhost:5173 (copies the engine files first)
+npm run dev          # http://localhost:5173 with hot reload (copies the engine files first)
 ```
 
 - `http://localhost:5173/?demo` shows the UI with sample games, no network or engine.
-- Without `?demo`, enter your usernames on the Connect screen and press **Sync games**.
-  Analysis starts automatically and continues after a reload.
+- `npm run dev` and `ChessTrainer.bat` use the same port, so run one at a time.
 
 ## Checks
 
