@@ -57,28 +57,61 @@ export function buildOpeningData(
   return data;
 }
 
-function sanTokens(pgn: string): string[] {
+export function sanTokens(pgn: string): string[] {
   return pgn
     .split(/\s+/)
     .filter((t) => t && !/^\d+\.+$/.test(t))
     .map((t) => t.replace(/^\d+\.+/, ''));
 }
 
+/** One bundled line: [eco, name, space-separated SAN, EPD of the final position]. */
+export type OpeningRow = readonly [string, string, string, string];
+
+/**
+ * EPD -> opening, keeping the shortest listed line for a position (the
+ * canonical name when several lines transpose); ties keep the first row.
+ */
+export function openingDataFromRows(rows: readonly OpeningRow[]): OpeningData {
+  const data: Record<string, [string, string, number]> = {};
+  for (const [eco, name, san, epd] of rows) {
+    const ply = san ? san.split(' ').length : 0;
+    const prev = data[epd];
+    if (prev && prev[2] <= ply) continue;
+    data[epd] = [eco, name, ply];
+  }
+  return data;
+}
+
+let bundledRows: Promise<readonly OpeningRow[]> | undefined;
+
+/**
+ * Lazily loads the bundled dataset (~600 KB, ~90 KB gzipped) as a separate
+ * chunk, once for both the lookup and the catalog.
+ */
+export function loadBundledOpeningRows(): Promise<readonly OpeningRow[]> {
+  bundledRows ??= import('./data/openings.json')
+    .then((mod) => mod.default as unknown as readonly OpeningRow[])
+    .catch((err: unknown) => {
+      bundledRows = undefined; // allow a retry after a failed chunk load
+      throw err;
+    });
+  return bundledRows;
+}
+
 let defaultLookup: Promise<OpeningLookup> | undefined;
 
-/** Lazily loads the bundled dataset (~470 KB) as a separate chunk. */
 export function loadDefaultOpeningLookup(): Promise<OpeningLookup> {
   if (defaultLookup) return defaultLookup;
   const done = log.time('openings.loaded', 'Opening names loaded.');
-  defaultLookup = import('./data/openings.json')
-    .then((mod) => {
-      const data = mod.default as unknown as OpeningData;
+  defaultLookup = loadBundledOpeningRows()
+    .then((rows) => {
+      const data = openingDataFromRows(rows);
       const lookup = createOpeningLookup(data);
       done({ positions: Object.keys(data).length });
       return lookup;
     })
     .catch((err: unknown) => {
-      defaultLookup = undefined; // allow a retry after a failed chunk load
+      defaultLookup = undefined;
       log.error('openings.load_failed', 'Opening names could not be loaded.', undefined, err);
       throw err;
     });

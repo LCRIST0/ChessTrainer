@@ -1,7 +1,9 @@
 // Builds src/import/data/openings.json from lichess-org/chess-openings (CC0).
-// Output: { [epd]: [eco, name, plyCount] }, keyed by position so transpositions
-// resolve to the same opening. Keep the EPD logic in sync with
-// src/import/openings.ts (epdOf).
+// Output: one row per listed line, [eco, name, "e4 e5 Nf3", epd], in upstream
+// order. Both the opening lookup (EPD -> name, so transpositions resolve to the
+// same opening) and the opening catalog (search by name, SAN moves for the
+// trainer) are derived from this one file at load time, without replaying moves.
+// Keep the EPD logic in sync with src/import/openings.ts (epdOf).
 import { Chess } from 'chess.js';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
@@ -27,9 +29,8 @@ async function download(letter) {
 }
 
 async function main() {
-  const map = {};
-  let rows = 0;
-  let duplicates = 0;
+  const rows = [];
+  const positions = new Set();
   for (const letter of FILES) {
     const tsv = await download(letter);
     const lines = tsv.split('\n').slice(1); // skip header
@@ -39,26 +40,18 @@ async function main() {
       if (!eco || !name || !pgn) throw new Error(`${letter}.tsv: malformed row: ${line}`);
       const chess = new Chess();
       const moves = sanTokens(pgn);
-      for (const san of moves) chess.move(san); // throws on bad data: fail loudly
+      // Re-emit SAN as chess.js writes it, so consumers can compare strings directly.
+      const san = moves.map((m) => chess.move(m).san); // throws on bad data: fail loudly
       const epd = epdOf(chess);
-      rows++;
-      // Same position reached by several listed lines: keep the shortest line,
-      // which is the canonical name for that position.
-      const prev = map[epd];
-      if (prev) {
-        duplicates++;
-        if (prev[2] <= moves.length) continue;
-      }
-      map[epd] = [eco, name, moves.length];
+      positions.add(epd);
+      rows.push([eco, name, san.join(' '), epd]);
     }
   }
   await mkdir(dirname(OUT), { recursive: true });
-  // One entry per line: readable diffs when the upstream data changes.
-  const body = Object.entries(map)
-    .map(([k, v]) => `${JSON.stringify(k)}:${JSON.stringify(v)}`)
-    .join(',\n');
-  await writeFile(OUT, `{\n${body}\n}\n`);
-  console.log(`openings: ${rows} rows, ${Object.keys(map).length} positions (${duplicates} duplicates) -> ${OUT}`);
+  // One row per line: readable diffs when the upstream data changes.
+  const body = rows.map((r) => JSON.stringify(r)).join(',\n');
+  await writeFile(OUT, `[\n${body}\n]\n`);
+  console.log(`openings: ${rows.length} rows, ${positions.size} positions -> ${OUT}`);
 }
 
 main().catch((err) => {
