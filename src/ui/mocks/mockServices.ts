@@ -1,6 +1,5 @@
 import { DAY_MS, WINDOW_CAP, WINDOW_DAYS } from '@/core/constants';
 import { currentRatingsFrom, isEligible } from '@/core/rules';
-import { notBuilt } from '@/core/notBuilt';
 import type {
   AnalysisQueue,
   AppServices,
@@ -20,6 +19,7 @@ import { buildAnalysis, buildGame } from './buildFixtures';
 import { configureLogging, getLogger, sessionId } from '@/log';
 import { MockLogStore } from './mockLogs';
 import { buildDemoLog } from './logFixtures';
+import { createTrainerMocks } from './mockTrainer';
 
 const syncLog = getLogger('sync');
 const queueLog = getLogger('queue');
@@ -36,11 +36,19 @@ export interface MockServicesOptions {
   fixtures?: readonly GameFixture[];
   /** Seed the demo log with a sample session. Default true. */
   seedLogs?: boolean;
+  /** Start with two repertoires and cards to train. Default true. */
+  seedRepertoires?: boolean;
+  /** Pretend a Lichess token is saved. Default none, so Connect shows the token flow. */
+  explorerToken?: string | null;
+  /** Simulated explorer latency per request. Default 40 ms. */
+  explorerDelayMs?: number;
 }
 
 export interface MockServices extends AppServices {
   /** Test hook: finish the given game's analysis immediately. */
   completeAnalysis(gameId: string): void;
+  /** Resolves once the demo repertoires are seeded. */
+  trainerReady: Promise<void>;
 }
 
 /** Hand-written reference games plus generated volume, so the demo looks like a real archive. */
@@ -321,6 +329,14 @@ export function createMockServices(options: MockServicesOptions = {}): MockServi
     },
   };
 
+  const trainer = createTrainerMocks({
+    repo,
+    now,
+    explorerDelayMs: options.explorerDelayMs ?? 40,
+    token: options.explorerToken ?? null,
+    seed: options.seedRepertoires !== false,
+  });
+
   const logs = new MockLogStore(sessionId());
   if (options.seedLogs !== false) logs.seed(buildDemoLog(now, logs.sessionId));
   configureLogging({ sinks: [logs] });
@@ -331,14 +347,14 @@ export function createMockServices(options: MockServicesOptions = {}): MockServi
     queue,
     logs,
     stats,
-    // Placeholders until Agent C adds mock trainer services (Phase 3).
-    catalog: notBuilt('catalog'),
-    explorer: notBuilt('explorer'),
-    repertoires: notBuilt('repertoires'),
-    discovery: notBuilt('discovery'),
-    builder: notBuilt('builder'),
-    training: notBuilt('training'),
+    catalog: trainer.catalog,
+    explorer: trainer.explorer,
+    repertoires: trainer.repertoires,
+    discovery: trainer.discovery,
+    builder: trainer.builder,
+    training: trainer.training,
     sync,
     completeAnalysis: finish,
+    trainerReady: trainer.ready,
   };
 }
