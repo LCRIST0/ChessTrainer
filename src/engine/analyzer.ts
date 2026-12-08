@@ -1,12 +1,12 @@
 import { Chess } from 'chess.js';
 import { DEEP_DEPTH, DEEP_RECHECK_SWING, SHALLOW_DEPTH } from '@/core/constants';
 import type { AnalyzeOptions, Analyzer, Engine, PhaseClassifier } from '@/core/contracts';
-import type { Color, Game, GameAnalysis, GameSummary, MoveEval, MoveLabel, PositionEval } from '@/core/types';
+import type { Game, GameAnalysis, GamePhase, MoveEval, PositionEval } from '@/core/types';
 import { getLogger } from '@/log';
 import { isAbortError, throwIfAborted } from './abort';
-import { gameAccuracy, moveAccuracy } from './accuracy';
 import { labelMove } from './labels';
 import { classifyPhase as defaultClassifier } from './phase';
+import { rebuildSummary } from './summary';
 import { sideToMove } from './uci';
 import { winProbFor } from './winProb';
 
@@ -104,14 +104,6 @@ export function replayGame(game: Pick<Game, 'pgn' | 'sanMoves'> & { id?: string 
   }
   return { fens, ucis, terminal };
 }
-
-const emptyCounts = (): Record<MoveLabel, number> => ({
-  best: 0,
-  good: 0,
-  inaccuracy: 0,
-  mistake: 0,
-  blunder: 0,
-});
 
 /**
  * Two-pass analysis: every position at shallow depth, then a deep re-check of
@@ -240,7 +232,7 @@ export class GameAnalyzer implements Analyzer {
       });
     }
 
-    const summary = summarize(game.id, moves, game.playerColor);
+    const summary = rebuildSummary(game, moves);
     const ms = Math.round(performance.now() - started);
     log.info('analyzer.game_done', `Analyzed game ${game.id}: ${plies} moves in ${formatSeconds(ms)}`, {
       gameId: game.id,
@@ -258,6 +250,8 @@ export class GameAnalyzer implements Analyzer {
       accuracy: Math.round(summary.accuracy * 10) / 10,
       mistakes: summary.counts.mistake,
       blunders: summary.counts.blunder,
+      phaseAccuracy: roundPhases(summary.phaseAccuracy ?? {}),
+      phaseMoves: summary.phaseMoves,
     });
 
     return {
@@ -277,33 +271,12 @@ export class GameAnalyzer implements Analyzer {
   }
 }
 
-function formatSeconds(ms: number): string {
-  return `${(ms / 1000).toFixed(1)} s`;
+function roundPhases(values: Partial<Record<GamePhase, number>>): Partial<Record<GamePhase, number>> {
+  const out: Partial<Record<GamePhase, number>> = {};
+  for (const [phase, v] of Object.entries(values) as [GamePhase, number][]) out[phase] = Math.round(v * 10) / 10;
+  return out;
 }
 
-/** Summary over the app user's moves only. */
-export function summarize(gameId: string, moves: readonly MoveEval[], playerColor: Color): GameSummary {
-  const mine = moves.filter((m) => m.color === playerColor);
-  const counts = emptyCounts();
-  for (const m of mine) counts[m.label]++;
-
-  const summary: GameSummary = {
-    gameId,
-    // Uses winProbLoss so theory moves (loss forced to 0) count as accurate.
-    accuracy: gameAccuracy(mine.map((m) => moveAccuracy(m.winProbBefore, m.winProbBefore - m.winProbLoss))),
-    counts,
-  };
-
-  const firstMistake = mine.find((m) => m.label === 'mistake' || m.label === 'blunder');
-  if (firstMistake) {
-    summary.firstMistakePly = firstMistake.ply;
-    summary.firstMistakePhase = firstMistake.phase;
-  }
-
-  // Earliest move wins ties, matching how a player would recall "where it went wrong".
-  let worst: MoveEval | undefined;
-  for (const m of mine) if (m.winProbLoss > (worst?.winProbLoss ?? 0)) worst = m;
-  if (worst) summary.decisivePhase = worst.phase;
-
-  return summary;
+function formatSeconds(ms: number): string {
+  return `${(ms / 1000).toFixed(1)} s`;
 }

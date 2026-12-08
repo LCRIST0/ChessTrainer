@@ -2,9 +2,10 @@ import { DEEP_DEPTH, SHALLOW_DEPTH } from '@/core/constants';
 import type { Engine, EvaluateOptions, PhaseClassifier } from '@/core/contracts';
 import type { Game, PositionEval } from '@/core/types';
 import { abortError, isAbortError } from '../abort';
-import { GameAnalyzer, ReplayError, replayGame, summarize } from '../analyzer';
+import { GameAnalyzer, ReplayError, replayGame } from '../analyzer';
 import { moveAccuracy } from '../accuracy';
 import { classifyPhase } from '../phase';
+import { rebuildSummary, summarize } from '../summary';
 import { captureLogs } from './logCapture';
 
 /** Scholar's mate: 1.e4 e5 2.Bc4 Nc6 3.Qh5 Nf6?? 4.Qxf7#. */
@@ -203,6 +204,10 @@ describe('GameAnalyzer', () => {
       firstMistakePly: 6,
       firstMistakePhase: 'opening',
       decisivePhase: 'opening',
+      // No openingPly: every black move counts, and all three are in the opening.
+      phaseAccuracy: { opening: expectedAccuracy },
+      phaseMoves: { opening: 3 },
+      theoryPly: 0,
     });
     expect(analysis.summary.accuracy).toBeLessThan(75);
 
@@ -247,7 +252,48 @@ describe('GameAnalyzer', () => {
       gameId: 'g',
       accuracy: 100,
       counts: { best: 0, good: 0, inaccuracy: 0, mistake: 0, blunder: 0 },
+      phaseAccuracy: {},
+      phaseMoves: {},
+      theoryPly: 0,
     });
+  });
+
+  it('splits accuracy by phase and leaves theory out of the opening only', async () => {
+    // Plies 1-4 opening, 5-6 middlegame, 7 endgame; theory covers plies 1-2.
+    const classifier: PhaseClassifier = (_fen, ply) => (ply <= 4 ? 'opening' : ply <= 6 ? 'middlegame' : 'endgame');
+    const analysis = await new GameAnalyzer(new ScriptedEngine(fens, SHALLOW, DEEP), classifier).analyzeGame(
+      makeGame({ openingPly: 2 }),
+    );
+    const moves = analysis.moves!;
+    const acc = (ply: number) => {
+      const m = moves[ply - 1]!;
+      return moveAccuracy(m.winProbBefore, m.winProbBefore - m.winProbLoss);
+    };
+    const { summary } = analysis;
+    // Black plays plies 2 (theory), 4 and 6; Black has no endgame move, so it is omitted.
+    expect(summary.theoryPly).toBe(2);
+    expect(summary.phaseMoves).toEqual({ opening: 1, middlegame: 1 });
+    expect(summary.phaseAccuracy).toEqual({ opening: acc(4), middlegame: acc(6) });
+    expect(Object.keys(summary.phaseAccuracy!)).toEqual(Object.keys(summary.phaseMoves!));
+    // The game accuracy still counts the theory move.
+    expect(summary.accuracy).toBeCloseTo((acc(2) + acc(4) + acc(6)) / 3, 12);
+  });
+
+  it('rebuildSummary gives exactly the analyzer’s summary for the same game', async () => {
+    const classifier: PhaseClassifier = (_fen, ply) => (ply <= 4 ? 'opening' : ply <= 6 ? 'middlegame' : 'endgame');
+    const games = [
+      makeGame(),
+      makeGame({ playerColor: 'white', result: 'win' }),
+      makeGame({ openingPly: 2 }),
+      makeGame({ openingPly: 3, playerColor: 'white', result: 'win' }),
+      makeGame({ sanMoves: [] }),
+    ];
+    for (const game of games) {
+      for (const cls of [classifyPhase, classifier]) {
+        const analysis = await new GameAnalyzer(new ScriptedEngine(fens, SHALLOW, DEEP), cls).analyzeGame(game);
+        expect(rebuildSummary(game, analysis.moves!)).toEqual(analysis.summary);
+      }
+    }
   });
 
   it('stops on abort and rejects with AbortError', async () => {
@@ -294,6 +340,8 @@ describe('GameAnalyzer logging', () => {
         mistakes: 0,
         blunders: 1,
         accuracy: Math.round(analysis.summary.accuracy * 10) / 10,
+        phaseAccuracy: { opening: Math.round(analysis.summary.phaseAccuracy!.opening! * 10) / 10 },
+        phaseMoves: { opening: 3 },
       },
     });
     for (const key of ['shallowMs', 'deepMs', 'ms', 'msPerPosition']) {
