@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { createMockServices } from '../mocks/mockServices';
 import { renderApp } from '../test-utils';
 
@@ -12,6 +12,12 @@ const SUMMARY_ONLY = 'lichess:sc0tchEG';
 const path = (id: string) => `/games/${encodeURIComponent(id)}`;
 const indicator = () => screen.getByTestId('ply-indicator');
 
+/** Presses a key and waits for the indicator, instead of assuming the update is already rendered. */
+async function press(key: string, expected: string) {
+  fireEvent.keyDown(window, { key });
+  await waitFor(() => expect(indicator()).toHaveTextContent(expected));
+}
+
 async function openReview(id: string) {
   const services = createMockServices({ plyDelayMs: 60_000 });
   renderApp(services, path(id));
@@ -22,24 +28,19 @@ async function openReview(id: string) {
 describe('ReviewScreen', () => {
   it('navigates with arrow keys, Home and End', async () => {
     await openReview(LEGAL);
+    // The move list renders with the board; once it is there the screen is fully loaded.
+    await screen.findByRole('button', { name: /^1\. e4/ });
     expect(indicator()).toHaveTextContent('Start');
 
-    fireEvent.keyDown(window, { key: 'ArrowRight' });
-    expect(indicator()).toHaveTextContent('1. e4');
-    fireEvent.keyDown(window, { key: 'ArrowRight' });
-    expect(indicator()).toHaveTextContent('1… e5');
-    fireEvent.keyDown(window, { key: 'ArrowLeft' });
-    expect(indicator()).toHaveTextContent('1. e4');
+    await press('ArrowRight', '1. e4');
+    await press('ArrowRight', '1… e5');
+    await press('ArrowLeft', '1. e4');
 
-    fireEvent.keyDown(window, { key: 'End' });
-    expect(indicator()).toHaveTextContent('7. Nd5#');
-    fireEvent.keyDown(window, { key: 'ArrowRight' });
-    expect(indicator()).toHaveTextContent('7. Nd5#');
+    await press('End', '7. Nd5#');
+    await press('ArrowRight', '7. Nd5#');
 
-    fireEvent.keyDown(window, { key: 'Home' });
-    expect(indicator()).toHaveTextContent('Start');
-    fireEvent.keyDown(window, { key: 'ArrowLeft' });
-    expect(indicator()).toHaveTextContent('Start');
+    await press('Home', 'Start');
+    await press('ArrowLeft', 'Start');
   });
 
   it('navigates with the buttons', async () => {

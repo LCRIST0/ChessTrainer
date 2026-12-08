@@ -25,13 +25,17 @@ export function Layout() {
       <header className="app-header">
         <span className="brand">ChessTrainer</span>
         <nav aria-label="Main">
-          <NavLink to="/" end>
-            Connect
-          </NavLink>
+          <NavLink to="/dashboard">Dashboard</NavLink>
           <span aria-hidden="true" className="nav-sep">
             ·
           </span>
           <NavLink to="/games">Games</NavLink>
+          <span aria-hidden="true" className="nav-sep">
+            ·
+          </span>
+          <NavLink to="/" end>
+            Connect
+          </NavLink>
           <span aria-hidden="true" className="nav-sep">
             ·
           </span>

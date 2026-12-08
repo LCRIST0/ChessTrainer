@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type CSSProperties } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Chessboard } from 'react-chessboard';
 import { Chess } from 'chess.js';
@@ -86,7 +86,10 @@ export function ReviewScreen() {
 
   const go = useCallback((target: number) => setPly(Math.max(0, Math.min(lastPly, target))), [lastPly]);
 
-  useEffect(() => {
+  // Layout effect: the listener (and its lastPly) is in place as soon as the
+  // board is on screen. A passive effect can lag the paint, so an early key
+  // press would hit the previous listener, which still has lastPly 0.
+  useLayoutEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.altKey || event.ctrlKey || event.metaKey || isTypingTarget(event.target)) return;
       const actions: Record<string, () => void> = {
