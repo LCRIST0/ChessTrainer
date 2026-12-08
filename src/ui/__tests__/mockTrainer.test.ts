@@ -5,7 +5,8 @@ import { createMockServices } from '../mocks/mockServices';
 import { findOpening } from '../mocks/openingCatalog';
 import { START_EPD, epdOf, playTyped } from '../lib/openings';
 
-const services = (over = {}) => createMockServices({ plyDelayMs: 60_000, explorerDelayMs: 0, seedRepertoires: false, ...over });
+const services = (over = {}) =>
+  createMockServices({ plyDelayMs: 60_000, explorerDelayMs: 0, judgeDelayMs: 0, seedRepertoires: false, ...over });
 
 describe('trainer mocks', () => {
   it('searches the catalog families first, then shorter lines', async () => {
@@ -116,8 +117,13 @@ describe('trainer mocks', () => {
     expect(due).toHaveLength(NEW_CARDS_PER_DAY);
     expect(due[0]?.expectedSan).toBe('e4');
 
-    const wrong = await s.training.review(due[0]!.id, 'd4', { now });
+    // a3 is off-book: the mock engine calls it a mistake, so the card is failed.
+    const wrong = await s.training.review(due[0]!.id, 'a3', { now });
     expect(wrong).toMatchObject({ correct: false, grade: 'again', expectedSan: 'e4' });
+    expect(wrong.playable).toBeUndefined();
+    expect(wrong.verdict).toMatchObject({ san: 'a3', bestSan: 'e4' });
+    expect(wrong.verdict!.winProbLoss).toBeGreaterThanOrEqual(0.05);
+    expect(wrong.why).toMatch(/center/);
     const hinted = await s.training.review(due[1]!.id, due[1]!.expectedSan, { now, usedHint: true });
     expect(hinted.grade).toBe('hard');
     const good = await s.training.review(due[2]!.id, `${due[2]!.expectedSan}+`, { now });

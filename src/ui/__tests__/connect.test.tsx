@@ -3,7 +3,8 @@ import { createMockServices } from '../mocks/mockServices';
 import { USERNAMES_STORAGE_KEY } from '../hooks/usePersistentUsernames';
 import { renderApp } from '../test-utils';
 
-const fast = () => createMockServices({ syncStepMs: 0, plyDelayMs: 60_000 });
+// No demo repertoires: their seeding competes with the sync timers and Connect does not need them.
+const fast = () => createMockServices({ syncStepMs: 0, plyDelayMs: 60_000, seedRepertoires: false });
 
 describe('ConnectScreen', () => {
   beforeEach(() => localStorage.clear());

@@ -1346,6 +1346,10 @@ th[aria-sort] .sort-button {
   --hint-bg: rgba(29, 78, 216, 0.18);
   --user-move-bg: #dbe8f5;
   --warn-text: #7a4a00;
+  --playable-bg: rgba(242, 169, 0, 0.45);
+  --good-border: #1f7a3a;
+  --good-bg: #e3f3e7;
+  --playable-border: #b07800;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -1355,6 +1359,10 @@ th[aria-sort] .sort-button {
     --hint-bg: rgba(147, 197, 253, 0.2);
     --user-move-bg: #23384e;
     --warn-text: #f2c94c;
+    --playable-bg: rgba(242, 201, 76, 0.45);
+    --good-border: #6ccf8a;
+    --good-bg: #1c3223;
+    --playable-border: #f2c94c;
   }
 }
 
@@ -1594,12 +1602,15 @@ button.danger-quiet {
   align-content: start;
   min-width: 0;
 }
+/* The edit tab keeps the board beside the tree. */
+.rep-two-col {
+  display: grid;
+  gap: var(--gap);
+  grid-template-columns: minmax(0, 1fr);
+}
 @media (min-width: 900px) {
-  .repertoire {
+  .rep-two-col {
     grid-template-columns: minmax(0, 520px) minmax(300px, 1fr);
-  }
-  .repertoire-header {
-    grid-column: 1 / -1;
   }
 }
 .position-panel h2 {
@@ -1796,4 +1807,298 @@ textarea {
 .hint-text {
   color: var(--accent);
   font-weight: 600;
+}
+
+/* ---------- repertoire tabs ---------- */
+
+.rep-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  border-bottom: 1px solid var(--border);
+}
+.rep-tab {
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 6px 6px 0 0;
+  background: none;
+  min-height: 44px;
+  padding: 8px 16px;
+  margin-bottom: -1px;
+  color: var(--muted);
+}
+.rep-tab:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+.rep-tab[aria-selected='true'] {
+  color: var(--text);
+  font-weight: 600;
+  background: var(--surface);
+  border-color: var(--border);
+  box-shadow: inset 0 3px 0 var(--accent);
+}
+@media (max-width: 420px) {
+  .rep-tabs {
+    flex-wrap: nowrap;
+    gap: 0;
+  }
+  .rep-tab {
+    flex: 1 1 auto;
+    padding: 8px 6px;
+  }
+}
+.skip-to-walk {
+  justify-self: start;
+}
+@media (min-width: 900px) {
+  .skip-to-walk {
+    display: none;
+  }
+}
+.change-line {
+  display: block;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+.rep-tabpanel {
+  display: grid;
+  gap: var(--gap);
+  min-width: 0;
+}
+.tab-hint {
+  margin: 0;
+}
+.edit-mode-note {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 6px;
+  border-left: 3px solid var(--accent);
+  background: var(--current-bg);
+  font-size: 0.9rem;
+}
+.fix-note {
+  margin: 0 0 4px;
+  font-size: 0.9rem;
+}
+
+/* ---------- move facts ---------- */
+
+.origin-tag {
+  vertical-align: middle;
+  font-weight: 500;
+  color: var(--muted);
+  background: var(--surface-2);
+}
+.origin-games {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.origin-engine {
+  border-color: var(--win);
+  color: var(--win);
+}
+.replaced-note {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--inaccuracy-bg);
+  color: var(--warn-text);
+  font-size: 0.9rem;
+}
+.why-text {
+  margin: 0;
+}
+.verdict-line {
+  margin: 0;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+.verdict-label {
+  font-weight: 600;
+}
+.thinking {
+  margin: 0;
+  color: var(--muted);
+  font-style: italic;
+}
+.why-details summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 600;
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+}
+.why-details p {
+  margin: 4px 0 0;
+}
+
+/* ---------- learn ---------- */
+
+.learn {
+  display: grid;
+  gap: var(--gap);
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+@media (min-width: 900px) {
+  .learn {
+    grid-template-columns: minmax(0, 540px) minmax(300px, 1fr);
+    grid-template-areas:
+      'walk guide'
+      'walk changes'
+      'walk .';
+  }
+  .learn .guide-panel {
+    grid-area: guide;
+  }
+  .learn .changes-panel {
+    grid-area: changes;
+  }
+  .learn .walkthrough {
+    grid-area: walk;
+  }
+}
+.guide-panel h3 {
+  margin: 14px 0 4px;
+  font-size: 1rem;
+}
+.guide-panel ul {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 4px;
+}
+.guide-panel p {
+  margin: 0;
+}
+.guide-summary {
+  font-size: 1.02rem;
+}
+.changes-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.walk-body {
+  display: grid;
+  gap: 12px;
+}
+.walk-side {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.walk-side .hint {
+  margin: 0;
+}
+.step-card {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  min-height: 120px;
+  align-content: start;
+}
+.step-card p {
+  margin: 0;
+}
+.step-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin: 0;
+  font-size: 1.1rem;
+}
+.step-side {
+  font-size: 0.9rem;
+  font-weight: 400;
+}
+.next-move {
+  margin: 0;
+}
+.walk-moves {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- practice and review feedback ---------- */
+
+.coverage {
+  display: grid;
+  gap: 4px;
+  max-width: 420px;
+  margin: 8px 0;
+  font-size: 0.9rem;
+}
+.practice-live {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+}
+.practice-feedback {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  border-left-width: 4px;
+}
+.practice-feedback p {
+  margin: 0;
+}
+.feedback-title {
+  font-weight: 600;
+}
+.feedback-good {
+  border-color: var(--good-border);
+  background: var(--good-bg);
+}
+.feedback-good .feedback-title {
+  color: var(--win);
+}
+.feedback-playable {
+  border-color: var(--playable-border);
+  background: var(--inaccuracy-bg);
+}
+.feedback-playable .feedback-title {
+  color: var(--warn-text);
+}
+.feedback-mistake {
+  border-color: var(--error);
+  background: var(--blunder-bg);
+}
+.feedback-mistake .feedback-title {
+  color: var(--error);
+}
+.feedback-correct-box {
+  display: grid;
+  gap: 6px;
+}
+.line-complete {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  padding: 12px;
+  border: 1px solid var(--good-border);
+  border-radius: var(--radius);
+  background: var(--good-bg);
+}
+.line-complete h3,
+.line-complete p {
+  margin: 0;
 }
