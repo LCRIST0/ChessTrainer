@@ -4,6 +4,8 @@
 import type { CurrentRatings } from './rules';
 import type {
   Color,
+  MoveLabel,
+  OpeningGuide,
   Repertoire,
   RepertoireEdge,
   RepertoireSource,
@@ -445,10 +447,20 @@ export interface TrainingSummary {
 }
 
 export interface ReviewOutcome {
+  /** True only for the repertoire move. */
   correct: boolean;
+  /**
+   * Not the repertoire move, but the engine finds it fine (loss below
+   * LABEL_THRESHOLDS.inaccuracy): graded 'hard', not counted as a mistake.
+   */
+  playable?: boolean;
   expectedSan: string;
   grade: ReviewGrade;
   nextDue: number;
+  /** Engine verdict on the played move when it differed from the repertoire move. */
+  verdict?: MoveVerdict;
+  /** Why the repertoire move is played: guide text, else the user's note. */
+  why?: string;
 }
 
 export interface GameFeedback {
@@ -472,6 +484,67 @@ export interface TrainingService {
   applyGameFeedback(game: Game): Promise<GameFeedback>;
 }
 
+// ---------- Learn and Practice ----------
+
+/** Local-engine verdict on one move. */
+export interface MoveVerdict {
+  san: string;
+  uci: string;
+  /** Win probability lost by the side that moved versus the engine's best move, 0..1. */
+  winProbLoss: number;
+  label: MoveLabel;
+  bestSan: string;
+  bestUci: string;
+  /** Evaluation after the played move (White's view). */
+  after: PositionEval;
+  /** Evaluation after the best move (White's view). */
+  best: PositionEval;
+}
+
+export interface MoveJudge {
+  /** Judges `san` from `fen` with the local engine (DEEP_DEPTH); results cached per fen + move. */
+  judge(fen: string, san: string, opts?: { signal?: AbortSignal }): Promise<MoveVerdict>;
+}
+
+export interface GuideLibrary {
+  list(): Promise<OpeningGuide[]>;
+  get(id: string): Promise<OpeningGuide | undefined>;
+  /** The guide of the same color whose family matches the repertoire's opening (name, or its start moves). */
+  forRepertoire(rep: Repertoire): Promise<OpeningGuide | undefined>;
+  /** A guide's reason for playing `san` from the position `fromEpd` (any guide's main line; transpositions count). */
+  explain(fromEpd: string, san: string): Promise<{ why: string; guideId: string } | undefined>;
+}
+
+export interface PracticeCheck {
+  /**
+   * repertoire: the repertoire move. playable: another move the engine finds fine
+   * (loss below LABEL_THRESHOLDS.inaccuracy). mistake: worse than that.
+   */
+  kind: 'repertoire' | 'playable' | 'mistake';
+  /** The repertoire move at this position. */
+  expected: RepertoireEdge;
+  /** Engine verdict on the played move; absent when it was the repertoire move. */
+  verdict?: MoveVerdict;
+  /** Why the repertoire move is played: guide text, else the user's note. */
+  why?: string;
+}
+
+export interface PracticeService {
+  /**
+   * The opponent's reply at a position, rotating through branches over runs:
+   * least practiced first, ties by share. Undefined when the line ends here.
+   * Increments the chosen edge's `practiced` count.
+   */
+  nextOpponentMove(repertoireId: string, fromFen: string): Promise<RepertoireEdge | undefined>;
+  /**
+   * Checks the user's move where the repertoire has a user move; undefined when the
+   * position has none (end of the line). A 'mistake' makes that position's card due now.
+   */
+  checkUserMove(repertoireId: string, fromFen: string, san: string, opts?: { signal?: AbortSignal }): Promise<PracticeCheck | undefined>;
+  /** Opponent moves practiced at least once, out of all opponent moves in the repertoire. */
+  coverage(repertoireId: string): Promise<{ practiced: number; total: number }>;
+}
+
 export interface AppServices {
   repo: GameRepository;
   queue: AnalysisQueue;
@@ -483,6 +556,9 @@ export interface AppServices {
   discovery: RepertoireDiscovery;
   builder: RepertoireBuilder;
   training: TrainingService;
+  guides: GuideLibrary;
+  judge: MoveJudge;
+  practice: PracticeService;
   /** Imports new games from every site with a username, then enqueues the analyzed window. */
   sync(usernames: Usernames, onProgress?: (p: SyncProgress) => void): Promise<SyncResult>;
 }

@@ -14,6 +14,9 @@ import type {
   RepertoireDiscovery,
   RepertoireBuilder,
   TrainingService,
+  GuideLibrary,
+  MoveJudge,
+  PracticeService,
   SyncProgress,
   SyncResult,
   Usernames,
@@ -42,6 +45,9 @@ export interface AppDeps {
   discovery: RepertoireDiscovery;
   builder: RepertoireBuilder;
   training: TrainingService;
+  guides: GuideLibrary;
+  judge: MoveJudge;
+  practice: PracticeService;
   sources: Partial<Record<Site, GameSource>>;
   syncSite: (args: SiteSyncArgs) => Promise<{ site: Site; newGames: number }>;
   now?: () => number;
@@ -133,6 +139,9 @@ export function createAppServices(deps: AppDeps): { services: AppServices; resum
       discovery: deps.discovery,
       builder: deps.builder,
       training: deps.training,
+      guides: deps.guides,
+      judge: deps.judge,
+      practice: deps.practice,
       sync,
     }, resumeQueue };
 }

@@ -1,5 +1,6 @@
 import { DAY_MS, WINDOW_CAP, WINDOW_DAYS } from '@/core/constants';
 import { currentRatingsFrom, isEligible } from '@/core/rules';
+import { notBuilt } from '@/core/notBuilt';
 import type {
   AnalysisQueue,
   AppServices,
@@ -353,6 +354,10 @@ export function createMockServices(options: MockServicesOptions = {}): MockServi
     discovery: trainer.discovery,
     builder: trainer.builder,
     training: trainer.training,
+    // Placeholders until Agent C adds Learn/Practice mocks.
+    guides: notBuilt('guides'),
+    judge: notBuilt('judge'),
+    practice: notBuilt('practice'),
     sync,
     completeAnalysis: finish,
     trainerReady: trainer.ready,

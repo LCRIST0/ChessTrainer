@@ -13,10 +13,10 @@ for the board — do NOT add chessground (GPL). Vitest + Testing Library + fake-
 - `src/core/*` (types, constants, contracts) is owned by the lead. Do not edit it.
   If you need a change, stop and describe it in your final report.
 - Stay inside your module folder. Ownership:
-  - `src/import/`, `src/storage/`, `src/stats/`, `src/discovery/` → Agent A
+  - `src/import/`, `src/storage/`, `src/stats/`, `src/discovery/`, `src/guides/` (code) → Agent A
   - `src/engine/`, `src/trainer/` → Agent B
   - `src/ui/` → Agent C
-  - `src/app/` (wiring), `src/log/` (logging) → lead
+  - `src/app/` (wiring), `src/log/` (logging), `src/guides/data/` (guide content) → lead
 - Code against the interfaces in `src/core/contracts.ts`, never against another
   module's internals.
 - Never use evaluations computed by Lichess. All evaluation runs locally.

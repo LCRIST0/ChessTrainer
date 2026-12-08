@@ -208,6 +208,13 @@ export interface RepertoireEdge {
   note?: string;
   /** The user's usual move here loses this much win probability per the engine; betterSan is the engine's move. */
   engineWarning?: { winProbLoss: number; betterSan: string };
+  /**
+   * Set when a flagged move from the user's games was replaced by the engine's
+   * better move: the user's original move and what it lost.
+   */
+  replacedFrom?: { san: string; winProbLoss: number };
+  /** Times this move was played in Practice (opponent moves: used to rotate branches). */
+  practiced?: number;
 }
 
 /** FSRS scheduling state per card. Mirrors ts-fsrs Card, with epoch ms instead of Date. */
@@ -267,3 +274,33 @@ export interface UncoveredReply {
   /** How many games reached it. */
   count: number;
 }
+
+/** One move of a guide's main line, with the reason it is played. */
+export interface GuideMove {
+  san: string;
+  /** One or two sentences: the idea of the move. */
+  why: string;
+}
+
+/** Written guide for one opening family, from one side's point of view. */
+export interface OpeningGuide {
+  /** Slug, e.g. "caro-kann-black". */
+  id: string;
+  /** Matches OpeningEntry.family, e.g. "Caro-Kann Defense". */
+  family: string;
+  /** The side the guide teaches. */
+  color: Color;
+  /** Moves that define the opening, from the initial position (e.g. ["e4", "c6"]). */
+  startSan: string[];
+  /** Two or three sentences: what the opening is about. */
+  summary: string;
+  goals: string[];
+  /** The typical pawn structure and what it means for both sides. */
+  pawnStructure: string;
+  plans: string[];
+  /** Common club-level mistakes, with the reason they are mistakes. */
+  pitfalls: string[];
+  /** Main line from the initial position, both sides, with the idea of every move. */
+  mainLine: GuideMove[];
+}
+

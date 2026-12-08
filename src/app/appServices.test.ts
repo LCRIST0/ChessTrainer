@@ -38,7 +38,7 @@ function setup(overrides: Partial<AppDeps> = {}) {
   const syncSite = vi.fn(async ({ source }: SiteSyncArgs) => ({ site: source.site, newGames: 2 }));
   const logs = {} as AppDeps['logs'];
   const stats = {} as AppDeps['stats'];
-  const trainer = {} as Pick<AppDeps, 'catalog' | 'explorer' | 'repertoires' | 'discovery' | 'builder' | 'training'>;
+  const trainer = {} as Pick<AppDeps, 'catalog' | 'explorer' | 'repertoires' | 'discovery' | 'builder' | 'training' | 'guides' | 'judge' | 'practice'>;
   const deps: AppDeps = { repo, queue, logs, stats, ...trainer, sources: { lichess, chesscom }, syncSite, now: () => 1000, ...overrides };
   return { deps, repo, queue, syncSite, services: createAppServices(deps).services };
 }

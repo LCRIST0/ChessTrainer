@@ -20,6 +20,7 @@ import { DexieExplorerCache } from '@/storage/explorerCache';
 import { DexieRepertoireStore } from '@/storage/repertoireStore';
 import { createDiscovery } from '@/discovery';
 import { createRepertoireBuilder, createTrainingService } from '@/trainer';
+import { notBuilt } from '@/core/notBuilt';
 
 export function createBrowserServices(): AppServices {
   // Logging first, so everything below can be traced.
@@ -75,6 +76,10 @@ export function createBrowserServices(): AppServices {
     // Its own engine, so building lines does not wait behind the analysis queue.
     builder: createRepertoireBuilder({ store: repertoires, explorer, engine: createBrowserEngine() }),
     training,
+    // Placeholders until the Learn/Practice modules land.
+    guides: notBuilt('guides'),
+    judge: notBuilt('judge'),
+    practice: notBuilt('practice'),
     sources: { lichess: new LichessSource(), chesscom: new ChessComSource() },
     syncSite: async (args) => syncSite({ ...args, openings: await getOpenings() }),
   });
