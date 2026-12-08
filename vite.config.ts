@@ -25,5 +25,7 @@ export default defineConfig({
     globals: true,
     environment: 'jsdom',
     setupFiles: ['./vitest.setup.ts'],
+    // Matches the longer screen-update wait in vitest.setup.ts.
+    testTimeout: 15000,
   },
 });
