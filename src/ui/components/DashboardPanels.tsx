@@ -113,7 +113,8 @@ export function ResultsByColor({ stats }: { stats: DashboardStats }) {
 
 export function FavoriteOpenings({ stats }: { stats: DashboardStats }) {
   return (
-    <Panel title="Favorite openings" scope={scopeLabel(stats)}>
+    <Panel title="Most played openings" scope={scopeLabel(stats)}>
+      <p className="muted dash-note">Openings reached in your games, including the ones your opponents chose.</p>
       <div className="color-cards">
         {COLORS.map((color) => {
           const top = favoriteOpenings(stats.openings, color);

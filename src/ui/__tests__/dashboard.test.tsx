@@ -97,7 +97,7 @@ describe('DashboardScreen', () => {
     expect(scope).toHaveTextContent(/^Last 90 days · 24 games · .+ – .+2026 · 40 analyzed$/);
     expect(screen.getByText(/Eligible games only/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Last 90 days' })).toHaveAttribute('aria-pressed', 'true');
-    for (const name of ['Results by color', 'Favorite openings', 'Openings by result']) {
+    for (const name of ['Results by color', 'Most played openings', 'Openings by result']) {
       expect(within(panel(name)).getByText('Last 90 days · 24 games')).toBeInTheDocument();
     }
     expect(within(panel('Accuracy by phase')).getByText('Last 90 days · 40 analyzed games')).toBeInTheDocument();
@@ -170,7 +170,7 @@ describe('DashboardScreen', () => {
   it('lists the top five families per color by games played', async () => {
     const { services } = stubbed();
     await open(services);
-    const fav = panel('Favorite openings');
+    const fav = panel('Most played openings');
     const white = within(fav).getByRole('list', { name: 'As White' });
     const items = within(white).getAllByRole('listitem');
     expect(items.map((li) => li.querySelector('.favorite-name')?.textContent)).toEqual([
