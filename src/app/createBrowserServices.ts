@@ -12,6 +12,7 @@ import { DexieQueueStore } from '@/storage/queueStore';
 import { GameAnalyzer, PersistentAnalysisQueue, classifyPhase, createBrowserEngine } from '@/engine';
 import { getLogger, startLogging } from '@/log';
 import { createAppServices } from './appServices';
+import { backfillSummaries } from './backfill';
 
 export function createBrowserServices(): AppServices {
   // Logging first, so everything below can be traced.
@@ -51,6 +52,10 @@ export function createBrowserServices(): AppServices {
 
   // Resume games left in the queue by a previous visit, minus any that left the window
   // (for example after the window rules changed).
+  // Upgrade analyses saved before phase accuracy existed (no engine needed).
+  void backfillSummaries(repo).catch((err: unknown) => {
+    getLogger('app').error('app.backfill_failed', 'Could not upgrade stored analyses', undefined, err);
+  });
   void resumeQueue().catch((err: unknown) => {
     getLogger('queue').error('queue.resume_failed', 'Could not resume the analysis queue', undefined, err);
   });
